@@ -11,6 +11,15 @@ import Mathlib.Topology.Order.Compact
 import Mathlib.Analysis.SpecialFunctions.Sqrt
 import Mathlib.Order.Bounds.Defs
 import Mathlib.Order.ConditionallyCompleteLattice.Basic
+import Mathlib.Analysis.InnerProductSpace.Projection.Minimal
+import Mathlib.Analysis.InnerProductSpace.PiL2
+import Mathlib.Analysis.Normed.Module.FiniteDimension
+import Mathlib.Analysis.Normed.Module.HahnBanach
+import Mathlib.Analysis.Normed.Module.WeakDual
+import Mathlib.Topology.UniformSpace.Cauchy
+import Mathlib.MeasureTheory.Measure.Sum
+import Mathlib.MeasureTheory.Measure.WithDensity
+import Mathlib.MeasureTheory.Integral.IntegrableOn
 
 /-!
 Applications of Sion's minimax theorem and the measure-theoretic arguments
@@ -1831,6 +1840,712 @@ theorem kappa_strict_inf {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) :
       linarith
     · have : η ≤ (1 / 2) / 2 := min_le_left _ _
       linarith
+
+/-! ### Euclidean projection on a finite sample space
+
+Theorem 1 separates a probability vector from a closed convex set by projecting
+in the Euclidean norm and folding the displacement into a `[0,1]`-valued test.
+-/
+
+/-- Probability vectors on a finite set. -/
+def probabilitySimplex : Set (EuclideanSpace ℝ ι) :=
+  {P | (∀ i, 0 ≤ P i) ∧ ∑ i, P i = 1}
+
+theorem probabilitySimplex_isCompact : IsCompact (probabilitySimplex : Set (EuclideanSpace ℝ ι)) := by
+  have hcoord : ∀ i, Continuous fun P : EuclideanSpace ℝ ι => P i :=
+    fun i => (EuclideanSpace.proj i).continuous
+  have hsum : Continuous fun P : EuclideanSpace ℝ ι => ∑ i, P i := by fun_prop
+  have hclosedEq : IsClosed {P : EuclideanSpace ℝ ι | ∑ i, P i = 1} :=
+    isClosed_eq hsum continuous_const
+  have hclosedNonneg : IsClosed {P : EuclideanSpace ℝ ι | ∀ i, 0 ≤ P i} := by
+    rw [show {P : EuclideanSpace ℝ ι | ∀ i, 0 ≤ P i} = ⋂ i, {P | 0 ≤ P i} by ext; simp]
+    exact isClosed_iInter fun i => isClosed_le continuous_const (hcoord i)
+  have hclosed : IsClosed (probabilitySimplex : Set (EuclideanSpace ℝ ι)) := by
+    have hEq : (probabilitySimplex : Set (EuclideanSpace ℝ ι)) =
+        {P : EuclideanSpace ℝ ι | ∀ i, 0 ≤ P i} ∩ {P | ∑ i, P i = 1} := by
+      ext P
+      simp [probabilitySimplex]
+    rw [hEq]
+    exact hclosedNonneg.inter hclosedEq
+  have hsubset : probabilitySimplex ⊆ Metric.closedBall (0 : EuclideanSpace ℝ ι) 1 := by
+    intro P hP
+    rw [Metric.mem_closedBall, dist_zero_right]
+    have hle1 : ∀ i, P i ≤ 1 := by
+      intro i
+      have hle := Finset.single_le_sum (fun j _ => hP.1 j) (Finset.mem_univ i)
+      simpa [hP.2] using hle
+    have hsq : ‖P‖ ^ 2 = ∑ i, P i ^ 2 := by
+      rw [← real_inner_self_eq_norm_sq, PiLp.inner_apply]
+      simp [RCLike.inner_apply]
+    have hterm : ∀ i, P i ^ 2 ≤ P i := by
+      intro i
+      nlinarith [hP.1 i, hle1 i]
+    have hsumsq : ∑ i, P i ^ 2 ≤ ∑ i, P i := Finset.sum_le_sum fun i _ => hterm i
+    have : ‖P‖ ^ 2 ≤ 1 := by simpa [hsq, hP.2] using hsumsq
+    nlinarith [norm_nonneg P]
+  have hbounded : Bornology.IsBounded (probabilitySimplex : Set (EuclideanSpace ℝ ι)) :=
+    Metric.isBounded_closedBall.subset hsubset
+  exact Metric.isCompact_of_isClosed_isBounded hclosed hbounded
+
+/-- The nearest point of a nonempty closed convex set separates `P` from that set. -/
+theorem euclidean_projection_gap {C : Set (EuclideanSpace ℝ ι)}
+    (hCne : C.Nonempty) (hCclosed : IsClosed C) (hCconv : Convex ℝ C)
+    (hCsub : C ⊆ probabilitySimplex) (P : EuclideanSpace ℝ ι) (hP : P ∈ probabilitySimplex)
+    (hPout : P ∉ C) [Nonempty ι] :
+    ∃ ψ : ι → ℝ, (∀ i, 0 ≤ ψ i ∧ ψ i ≤ 1) ∧ ∀ Q ∈ C,
+      0 < ∑ i, ψ i * (P i - Q i) := by
+  have hcomplete : IsComplete C := hCclosed.isComplete
+  obtain ⟨q, hq, hmin⟩ := exists_norm_eq_iInf_of_complete_convex hCne hcomplete hCconv P
+  have hsep : ∀ Q ∈ C, inner ℝ (P - q) (Q - q) ≤ 0 :=
+    (norm_eq_iInf_iff_real_inner_le_zero hCconv hq).1 hmin
+  have hpos : 0 < ‖P - q‖ := by
+    have hne : P - q ≠ 0 := by
+      intro h0
+      exact hPout (by simpa [sub_eq_zero.mp h0] using hq)
+    exact norm_pos_iff.mpr hne
+  have hinner : ∀ Q ∈ C, ‖P - q‖ ^ 2 ≤ inner ℝ (P - q) (P - Q) := by
+    intro Q hQ
+    have hsub : P - Q = (P - q) - (Q - q) := by abel
+    rw [hsub, inner_sub_right]
+    have hself : inner ℝ (P - q) (P - q) = ‖P - q‖ ^ 2 := real_inner_self_eq_norm_sq _
+    linarith [hsep Q hQ, hself]
+  let a : ι → ℝ := fun i => (P - q) i
+  let m : ℝ := Finset.univ.inf' Finset.univ_nonempty a
+  let M : ℝ := Finset.univ.sup' Finset.univ_nonempty a
+  have hmle : ∀ i, m ≤ a i := fun i => Finset.inf'_le a (Finset.mem_univ i)
+  have hleM : ∀ i, a i ≤ M := fun i => Finset.le_sup' a (Finset.mem_univ i)
+  have hmM : m < M := by
+    by_contra hge
+    have hEq : M ≤ m := le_of_not_gt hge
+    have hconst : ∀ i, a i = m := by
+      intro i
+      exact le_antisymm (le_trans (hleM i) hEq) (hmle i)
+    have hsum0 : ∑ i, (P i - q i) = 0 := by
+      rw [Finset.sum_sub_distrib, hP.2, (hCsub hq).2, sub_self]
+    have hdot : inner ℝ (P - q) (P - q) = ∑ i, a i * a i := by
+      rw [PiLp.inner_apply]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [RCLike.inner_apply]
+      simp [a, mul_comm]
+    have hzero : inner ℝ (P - q) (P - q) = 0 := by
+      rw [hdot]
+      have : ∀ i, a i * a i = m * a i := by
+        intro i
+        rw [hconst i]
+      simp only [this, ← Finset.mul_sum]
+      have : ∑ i, a i = ∑ i, (P i - q i) := by simp [a]
+      rw [this, hsum0]
+      ring
+    rw [real_inner_self_eq_norm_sq] at hzero
+    nlinarith [hpos, sq_nonneg ‖P - q‖]
+  let ψ : ι → ℝ := fun i => (a i - m) / (M - m)
+  have hψ : ∀ i, 0 ≤ ψ i ∧ ψ i ≤ 1 := by
+    intro i
+    have hden : 0 < M - m := by linarith
+    constructor
+    · exact div_nonneg (by linarith [hmle i]) hden.le
+    · rw [div_le_one hden]
+      linarith [hleM i]
+  refine ⟨ψ, hψ, ?_⟩
+  intro Q hQ
+  have hgap : ∑ i, ψ i * (P i - Q i) = inner ℝ (P - q) (P - Q) / (M - m) := by
+    have hden : M - m ≠ 0 := by linarith
+    have hsumPQ : ∑ i, (P i - Q i) = 0 := by
+      rw [Finset.sum_sub_distrib, hP.2, (hCsub hQ).2, sub_self]
+    have hdot : inner ℝ (P - q) (P - Q) = ∑ i, a i * (P i - Q i) := by
+      rw [PiLp.inner_apply]
+      refine Finset.sum_congr rfl fun i _ => ?_
+      rw [RCLike.inner_apply]
+      simp [a, mul_comm]
+    have hψsum : ∑ i, ψ i * (P i - Q i) =
+        (∑ i, a i * (P i - Q i) - m * ∑ i, (P i - Q i)) / (M - m) := by
+      simp only [ψ]
+      have : ∀ i, (a i - m) / (M - m) * (P i - Q i) =
+          (a i * (P i - Q i) - m * (P i - Q i)) / (M - m) := fun i => by
+        field_simp [hden]
+      simp only [this, ← Finset.sum_div, Finset.sum_sub_distrib, ← Finset.mul_sum,
+        Finset.sum_sub_distrib]
+    rw [hψsum, hsumPQ, hdot]
+    simp
+  have hden : 0 < M - m := by linarith
+  have hnum : 0 < inner ℝ (P - q) (P - Q) := by
+    have hsq : 0 < ‖P - q‖ ^ 2 := by nlinarith [hpos]
+    exact lt_of_lt_of_le hsq (hinner Q hQ)
+  rw [hgap]
+  exact div_pos hnum hden
+
+/-- A null value `t ≤ γ` and an alternative value `e > γ` pad to level `α` with power above `α`. -/
+theorem pad_scalar (α γ e t : ℝ) (hα0 : 0 < α) (hα1 : α < 1) (hγ0 : 0 ≤ γ) (hγe : γ < e)
+    (ht0 : 0 ≤ t) (htγ : t ≤ γ) :
+    (γ ≤ α →
+        (1 - (α - γ) / (1 - γ)) * t + (α - γ) / (1 - γ) ≤ α ∧
+          α < (1 - (α - γ) / (1 - γ)) * e + (α - γ) / (1 - γ)) ∧
+      (α < γ → (α / γ) * t ≤ α ∧ α < (α / γ) * e) := by
+  constructor
+  · intro hγα
+    have hnull : (1 - (α - γ) / (1 - γ)) * γ + (α - γ) / (1 - γ) = α :=
+      inflate_null_real (by linarith : γ < 1)
+    have hcoef : 0 ≤ 1 - (α - γ) / (1 - γ) := by
+      have : (α - γ) / (1 - γ) ≤ 1 := by
+        rw [div_le_one (by linarith)]
+        linarith
+      linarith
+    constructor
+    · have : (1 - (α - γ) / (1 - γ)) * t ≤ (1 - (α - γ) / (1 - γ)) * γ :=
+        mul_le_mul_of_nonneg_left htγ hcoef
+      linarith
+    · exact inflate_strict_real hα1 hγα hγe
+  · intro hγα
+    have hγpos : 0 < γ := lt_of_lt_of_le hα0 hγα.le
+    constructor
+    · have : (α / γ) * t ≤ (α / γ) * γ :=
+        mul_le_mul_of_nonneg_left htγ (div_nonneg hα0.le hγpos.le)
+      have hcancel : (α / γ) * γ = α := by field_simp
+      linarith
+    · exact dilute_strict_real hα0 hγpos hγe
+
+/-! ### Lipschitz bound for a test, on a general measurable space -/
+
+def testGaps {Ω : Type*} [MeasurableSpace Ω] (P Q : Measure Ω) : Set ℝ :=
+  {t | ∃ φ : Ω → ℝ, Measurable φ ∧ (∀ x, 0 ≤ φ x) ∧ (∀ x, φ x ≤ 1) ∧
+    Integrable φ P ∧ Integrable φ Q ∧ t = ∫ x, φ x ∂P - ∫ x, φ x ∂Q}
+
+noncomputable def dTest {Ω : Type*} [MeasurableSpace Ω] (P Q : Measure Ω) : ℝ :=
+  sSup (testGaps P Q)
+
+lemma integral_test_le_one {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    [IsProbabilityMeasure μ] {φ : Ω → ℝ} (hφ : ∀ x, φ x ≤ 1) (hint : Integrable φ μ) :
+    ∫ x, φ x ∂μ ≤ 1 := by
+  have hone : ∫ _ : Ω, (1 : ℝ) ∂μ = 1 := by
+    simp [integral_const, measureReal_def, IsProbabilityMeasure.measure_univ, ENNReal.toReal_one]
+  exact le_trans (integral_mono hint (integrable_const 1) fun x => hφ x) (le_of_eq hone)
+
+theorem test_gap_le_dTest {Ω : Type*} [MeasurableSpace Ω] (P Q : Measure Ω)
+    [IsProbabilityMeasure P] [IsProbabilityMeasure Q] {φ : Ω → ℝ}
+    (hmeas : Measurable φ) (h0 : ∀ x, 0 ≤ φ x) (h1 : ∀ x, φ x ≤ 1)
+    (hiP : Integrable φ P) (hiQ : Integrable φ Q) :
+    ∫ x, φ x ∂P - ∫ x, φ x ∂Q ≤ dTest P Q := by
+  have hmem : ∫ x, φ x ∂P - ∫ x, φ x ∂Q ∈ testGaps P Q :=
+    ⟨φ, hmeas, h0, h1, hiP, hiQ, rfl⟩
+  have hbdd : BddAbove (testGaps P Q) := by
+    refine ⟨1, ?_⟩
+    intro t ht
+    rcases ht with ⟨ψ, _, hψ0, hψ1, hiψP, hiψQ, rfl⟩
+    have hP : ∫ x, ψ x ∂P ≤ 1 := integral_test_le_one P hψ1 hiψP
+    have hQ : 0 ≤ ∫ x, ψ x ∂Q := integral_nonneg hψ0
+    linarith
+  exact le_csSup hbdd hmem
+
+/-- `|E_P φ - E_Q φ| ≤ d(P,Q)` for a `[0,1]`-valued test of two probability laws. -/
+theorem abs_test_gap_le {Ω : Type*} [MeasurableSpace Ω] (P Q : Measure Ω)
+    [IsProbabilityMeasure P] [IsProbabilityMeasure Q] {φ : Ω → ℝ}
+    (hmeas : Measurable φ) (h0 : ∀ x, 0 ≤ φ x) (h1 : ∀ x, φ x ≤ 1)
+    (hiP : Integrable φ P) (hiQ : Integrable φ Q) :
+    |∫ x, φ x ∂P - ∫ x, φ x ∂Q| ≤ dTest P Q := by
+  have hpos := test_gap_le_dTest P Q hmeas h0 h1 hiP hiQ
+  have hmeas' : Measurable fun x => 1 - φ x := hmeas.const_sub 1
+  have h0' : ∀ x, 0 ≤ 1 - φ x := fun x => by linarith [h1 x]
+  have h1' : ∀ x, 1 - φ x ≤ 1 := fun x => by linarith [h0 x]
+  have hiP' : Integrable (fun x => 1 - φ x) P := (integrable_const 1).sub hiP
+  have hiQ' : Integrable (fun x => 1 - φ x) Q := (integrable_const 1).sub hiQ
+  have hneg := test_gap_le_dTest P Q hmeas' h0' h1' hiP' hiQ'
+  have honeP : ∫ _ : Ω, (1 : ℝ) ∂P = 1 := by
+    simp [integral_const, measureReal_def, IsProbabilityMeasure.measure_univ, ENNReal.toReal_one]
+  have honeQ : ∫ _ : Ω, (1 : ℝ) ∂Q = 1 := by
+    simp [integral_const, measureReal_def, IsProbabilityMeasure.measure_univ, ENNReal.toReal_one]
+  have hsubP : ∫ x, (1 - φ x) ∂P = 1 - ∫ x, φ x ∂P := by
+    rw [show (∫ x, (1 - φ x) ∂P) = ∫ x, (fun _ => (1 : ℝ)) x - φ x ∂P by rfl,
+      integral_sub (integrable_const 1) hiP, honeP]
+  have hsubQ : ∫ x, (1 - φ x) ∂Q = 1 - ∫ x, φ x ∂Q := by
+    rw [show (∫ x, (1 - φ x) ∂Q) = ∫ x, (fun _ => (1 : ℝ)) x - φ x ∂Q by rfl,
+      integral_sub (integrable_const 1) hiQ, honeQ]
+  rw [hsubP, hsubQ] at hneg
+  have habs : |∫ x, φ x ∂P - ∫ x, φ x ∂Q| =
+      max (∫ x, φ x ∂P - ∫ x, φ x ∂Q) (∫ x, φ x ∂Q - ∫ x, φ x ∂P) := by
+    rw [abs_eq_max_neg, neg_sub]
+  rw [habs]
+  exact max_le hpos (by linarith)
+
+/-- If the tested expectations approach within a vanishing Lipschitz bound, the limit stays below the null level. -/
+theorem power_le_of_lipschitz_approx (eP α : ℝ) (e d : ℕ → ℝ)
+    (hnull : ∀ n, e n ≤ α) (hgap : ∀ n, |eP - e n| ≤ d n)
+    (hd : Tendsto d atTop (𝓝 0)) : eP ≤ α := by
+  refine le_of_forall_pos_le_add fun ε hε => ?_
+  obtain ⟨N, hN⟩ := (hd.eventually (eventually_lt_nhds hε)).exists
+  have hclose : |eP - e N| ≤ d N := hgap N
+  have hlt : d N < ε := hN
+  have hupper : eP ≤ e N + d N := by
+    have := abs_le.mp hclose
+    linarith
+  linarith [hnull N]
+
+/-- A convex combination cannot raise a test expectation above the larger of the two. -/
+theorem integral_mixture_le {Ω : Type*} [MeasurableSpace Ω] (lam : ℝ) (hlam0 : 0 ≤ lam) (hlam1 : lam ≤ 1)
+    (μ ν : Measure Ω) (φ : Ω → ℝ) (hμ : Integrable φ μ) (hν : Integrable φ ν)
+    (h1 : ∫ x, φ x ∂μ ≤ γ) (h2 : ∫ x, φ x ∂ν ≤ γ) :
+    ∫ x, φ x ∂(ENNReal.ofReal (1 - lam) • μ + ENNReal.ofReal lam • ν) ≤ γ := by
+  have hnonneg : 0 ≤ 1 - lam := by linarith
+  rw [integral_add_measure (hμ.smul_measure ENNReal.ofReal_ne_top)
+      (hν.smul_measure ENNReal.ofReal_ne_top),
+    integral_smul_measure, integral_smul_measure, ENNReal.toReal_ofReal hnonneg,
+    ENNReal.toReal_ofReal hlam0, smul_eq_mul, smul_eq_mul]
+  nlinarith
+
+/-- The same combination preserves a lower bound. -/
+theorem integral_mixture_ge {Ω : Type*} [MeasurableSpace Ω] (lam : ℝ) (hlam0 : 0 ≤ lam) (hlam1 : lam ≤ 1)
+    (μ ν : Measure Ω) (φ : Ω → ℝ) (hμ : Integrable φ μ) (hν : Integrable φ ν)
+    (h1 : α ≤ ∫ x, φ x ∂μ) (h2 : α ≤ ∫ x, φ x ∂ν) :
+    α ≤ ∫ x, φ x ∂(ENNReal.ofReal (1 - lam) • μ + ENNReal.ofReal lam • ν) := by
+  have hnonneg : 0 ≤ 1 - lam := by linarith
+  rw [integral_add_measure (hμ.smul_measure ENNReal.ofReal_ne_top)
+      (hν.smul_measure ENNReal.ofReal_ne_top),
+    integral_smul_measure, integral_smul_measure, ENNReal.toReal_ofReal hnonneg,
+    ENNReal.toReal_ofReal hlam0, smul_eq_mul, smul_eq_mul]
+  nlinarith
+
+/-- If a mixture of two powers is at most `α`, then the smaller power is at most `α`. -/
+theorem min_power_of_mixture (lam e1 e2 α : ℝ) (hlam0 : 0 ≤ lam) (hlam1 : lam ≤ 1)
+    (h : (1 - lam) * e1 + lam * e2 ≤ α) : min e1 e2 ≤ α := by
+  by_contra hlt
+  push_neg at hlt
+  have h1 : α < e1 := (lt_min_iff.mp hlt).1
+  have h2 : α < e2 := (lt_min_iff.mp hlt).2
+  rcases eq_or_lt_of_le hlam1 with hlam | hlam
+  · rw [hlam] at h
+    simp at h
+    linarith
+  · rcases eq_or_lt_of_le hlam0 with hzero | hpos
+    · rw [hzero.symm] at h
+      simp at h
+      linarith
+    · have hsum : (1 - lam) * α + lam * α = α := by ring
+      have hL : (1 - lam) * α < (1 - lam) * e1 :=
+        mul_lt_mul_of_pos_left h1 (by linarith : 0 < 1 - lam)
+      have hR : lam * α < lam * e2 := mul_lt_mul_of_pos_left h2 hpos
+      linarith
+
+/-! ### The n-fold product of a contaminated law -/
+
+noncomputable def mixMeasure {Ω : Type*} [MeasurableSpace Ω] (ε : ℝ) (P H : Measure Ω) : Measure Ω :=
+  ENNReal.ofReal (1 - ε) • P + ENNReal.ofReal ε • H
+
+lemma mixMeasure_ge_scaled {Ω : Type*} [MeasurableSpace Ω] (ε : ℝ) (_hε0 : 0 ≤ ε) (_hε1 : ε ≤ 1)
+    (P H : Measure Ω) : ENNReal.ofReal (1 - ε) • P ≤ mixMeasure ε P H := by
+  rw [Measure.le_iff]
+  intro s hs
+  simp only [mixMeasure, add_apply]
+  exact le_add_right le_rfl
+
+lemma mixMeasure_isProbability {Ω : Type*} [MeasurableSpace Ω] (ε : ℝ) (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1)
+    (P H : Measure Ω) [IsProbabilityMeasure P] [IsProbabilityMeasure H] :
+    IsProbabilityMeasure (mixMeasure ε P H) := by
+  refine isProbabilityMeasure_iff.mpr ?_
+  simp only [mixMeasure, add_apply, smul_apply, measure_univ, smul_eq_mul, mul_one]
+  rw [← ENNReal.ofReal_add (sub_nonneg.mpr hε1) hε0]
+  simp
+
+lemma map_equiv_le_iff {α β : Type*} [MeasurableSpace α] [MeasurableSpace β] (e : α ≃ᵐ β)
+    (μ ν : Measure α) : μ.map e ≤ ν.map e ↔ μ ≤ ν := by
+  constructor
+  · intro h
+    have hmap := Measure.map_mono h e.symm.measurable_toFun
+    simpa [MeasurableEquiv.map_symm_map] using hmap
+  · intro h
+    exact Measure.map_mono h e.measurable_toFun
+
+/-- Dropping every term of the product expansion except the all-`P` term leaves a smaller measure. -/
+theorem mixture_pi_ge {Ω : Type*} [MeasurableSpace Ω] (n : ℕ) (ε : ℝ) (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1)
+    (P H : Measure Ω) [IsProbabilityMeasure P] [IsProbabilityMeasure H] :
+    ENNReal.ofReal ((1 - ε) ^ n) • Measure.pi (fun (_ : Fin n) => P) ≤
+      Measure.pi (fun (_ : Fin n) => mixMeasure ε P H) := by
+  induction n with
+  | zero =>
+      let x : Fin 0 → Ω := isEmptyElim
+      rw [pow_zero, ENNReal.ofReal_one, one_smul,
+        Measure.pi_of_empty (fun _ : Fin 0 => P) x,
+        Measure.pi_of_empty (fun _ : Fin 0 => mixMeasure ε P H) x]
+  | succ n ih =>
+      haveI := mixMeasure_isProbability ε hε0 hε1 P H
+      let Q := mixMeasure ε P H
+      let e := MeasurableEquiv.piFinSuccAbove (fun (_ : Fin (n + 1)) => Ω) (0 : Fin (n + 1))
+      have hpresP := measurePreserving_piFinSuccAbove (fun (_ : Fin (n + 1)) => P) 0
+      have hpresQ := measurePreserving_piFinSuccAbove (fun (_ : Fin (n + 1)) => Q) 0
+      have hscaled : ENNReal.ofReal (1 - ε) • P ≤ Q := mixMeasure_ge_scaled ε hε0 hε1 P H
+      have hprod :
+          (ENNReal.ofReal (1 - ε) • P).prod
+              (ENNReal.ofReal ((1 - ε) ^ n) • Measure.pi (fun (_ : Fin n) => P)) ≤
+            Q.prod (Measure.pi (fun (_ : Fin n) => Q)) :=
+        Measure.prod_mono hscaled ih
+      have hsmul :
+          (ENNReal.ofReal (1 - ε) • P).prod
+              (ENNReal.ofReal ((1 - ε) ^ n) • Measure.pi (fun (_ : Fin n) => P)) =
+            ENNReal.ofReal ((1 - ε) ^ (n + 1)) •
+              (P.prod (Measure.pi (fun (_ : Fin n) => P))) := by
+        rw [Measure.prod_smul_left, Measure.prod_smul_right, smul_smul, mul_comm,
+          ← ENNReal.ofReal_mul (pow_nonneg (sub_nonneg.mpr hε1) n)]
+        congr 1
+      have hmap :
+          (ENNReal.ofReal ((1 - ε) ^ (n + 1)) •
+              Measure.pi (fun _ : Fin (n + 1) => P)).map e ≤
+            (Measure.pi (fun _ : Fin (n + 1) => Q)).map e := by
+        rw [← MeasurableEquiv.coe_toEquiv e,
+          Measure.map_smul (ENNReal.ofReal ((1 - ε) ^ (n + 1)))
+            e.measurable_toFun.aemeasurable,
+          MeasurableEquiv.coe_toEquiv e, hpresP.map_eq, hpresQ.map_eq]
+        simpa [← hsmul] using hprod
+      exact (map_equiv_le_iff e _ _).1 hmap
+
+/-- A nonnegative test of the sample loses at most the factor `(1-ε)^n` under contamination. -/
+theorem nfold_integral_ge {Ω : Type*} [MeasurableSpace Ω] (n : ℕ) (ε : ℝ) (hε0 : 0 ≤ ε)
+    (hε1 : ε ≤ 1) (P H : Measure Ω) [IsProbabilityMeasure P] [IsProbabilityMeasure H]
+    (φ : (Fin n → Ω) → ℝ) (hmeas : Measurable φ) (h0 : ∀ x, 0 ≤ φ x) (h1 : ∀ x, φ x ≤ 1) :
+    (1 - ε) ^ n * ∫ x, φ x ∂Measure.pi (fun _ : Fin n => P) ≤
+      ∫ x, φ x ∂Measure.pi (fun _ : Fin n => mixMeasure ε P H) := by
+  haveI := mixMeasure_isProbability ε hε0 hε1 P H
+  have hpiP : IsProbabilityMeasure (Measure.pi (fun _ : Fin n => P)) := inferInstance
+  have hpiQ : IsProbabilityMeasure (Measure.pi (fun _ : Fin n => mixMeasure ε P H)) := inferInstance
+  have hintQ : Integrable φ (Measure.pi (fun _ : Fin n => mixMeasure ε P H)) :=
+    Integrable.of_bound hmeas.aestronglyMeasurable 1
+      (ae_of_all _ fun x => by
+        rw [Real.norm_eq_abs, abs_of_nonneg (h0 x)]
+        exact h1 x)
+  have hmono := integral_mono_measure (mixture_pi_ge n ε hε0 hε1 P H)
+    (ae_of_all _ h0) hintQ
+  rw [integral_smul_measure, ENNReal.toReal_ofReal (pow_nonneg (sub_nonneg.mpr hε1) n),
+    smul_eq_mul] at hmono
+  exact hmono
+
+/-- The scalar limit and the product bound give the contamination theorem. -/
+theorem contamination_nfold {Ω : Type*} [MeasurableSpace Ω] (n : ℕ) (ε : ℕ → ℝ)
+    (hε0 : ∀ k, 0 ≤ ε k) (hε1 : ∀ k, ε k < 1) (hlim : Tendsto ε atTop (𝓝 0))
+    (P : Measure Ω) [IsProbabilityMeasure P] (H : ℕ → Measure Ω) [∀ k, IsProbabilityMeasure (H k)]
+    (φ : (Fin n → Ω) → ℝ) (hmeas : Measurable φ) (h0 : ∀ x, 0 ≤ φ x) (h1 : ∀ x, φ x ≤ 1)
+    (α : ℝ) (hnull : ∀ k, ∫ x, φ x ∂Measure.pi (fun _ => mixMeasure (ε k) P (H k)) ≤ α) :
+    ∫ x, φ x ∂Measure.pi (fun _ : Fin n => P) ≤ α := by
+  have he : 0 ≤ ∫ x, φ x ∂Measure.pi (fun _ : Fin n => P) := integral_nonneg h0
+  refine contamination_scalar (n := n) he hε0 hε1 hlim ?_
+  intro k
+  have hle := nfold_integral_ge n (ε k) (hε0 k) (le_of_lt (hε1 k)) P (H k) φ hmeas h0 h1
+  exact le_trans hle (hnull k)
+
+/-! ### Weak-star saddle on a dual ball -/
+
+def dualBall (E : Type*) [NormedAddCommGroup E] [NormedSpace ℝ E] : Set (WeakDual ℝ E) :=
+  WeakDual.toStrongDual ⁻¹' Metric.closedBall (0 : StrongDual ℝ E) 1
+
+theorem dualBall_convex (E : Type*) [NormedAddCommGroup E] [NormedSpace ℝ E] :
+    Convex ℝ (dualBall E) := by
+  intro φ hφ ψ hψ a b ha hb hab
+  rw [dualBall, Set.mem_preimage, Metric.mem_closedBall, dist_zero_right] at hφ hψ ⊢
+  rw [map_add, map_smul, map_smul]
+  have hnorm : ‖a • WeakDual.toStrongDual φ + b • WeakDual.toStrongDual ψ‖ ≤
+      a * ‖WeakDual.toStrongDual φ‖ + b * ‖WeakDual.toStrongDual ψ‖ := by
+    calc ‖a • WeakDual.toStrongDual φ + b • WeakDual.toStrongDual ψ‖
+        ≤ ‖a • WeakDual.toStrongDual φ‖ + ‖b • WeakDual.toStrongDual ψ‖ := norm_add_le _ _
+      _ = |a| * ‖WeakDual.toStrongDual φ‖ + |b| * ‖WeakDual.toStrongDual ψ‖ := by
+          simp [norm_smul]
+      _ = a * ‖WeakDual.toStrongDual φ‖ + b * ‖WeakDual.toStrongDual ψ‖ := by
+          rw [abs_of_nonneg ha, abs_of_nonneg hb]
+  have : a * ‖WeakDual.toStrongDual φ‖ + b * ‖WeakDual.toStrongDual ψ‖ ≤ 1 := by
+    nlinarith [hφ, hψ, hab]
+  exact le_trans hnorm this
+
+theorem dualBall_isCompact (E : Type*) [NormedAddCommGroup E] [NormedSpace ℝ E] :
+    IsCompact (dualBall E) :=
+  WeakDual.isCompact_closedBall (0 : StrongDual ℝ E) 1
+
+theorem dualBall_nonempty (E : Type*) [NormedAddCommGroup E] [NormedSpace ℝ E] :
+    (dualBall E).Nonempty :=
+  ⟨0, by simp [dualBall, Metric.mem_closedBall]⟩
+
+/-- Sion's theorem on the weak-star dual ball against a compact convex set of the predual.
+Evaluation is weak-star continuous, and the ball is compact by Banach–Alaoglu. -/
+theorem weakStar_saddle {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    (p : E) {Y : Set E} (hYne : Y.Nonempty) (hYconv : Convex ℝ Y) (hYcomp : IsCompact Y) :
+    ∃ φ ∈ dualBall E, ∃ y ∈ Y, ∀ φ' ∈ dualBall E, ∀ y' ∈ Y,
+      φ' (p - y) ≤ φ (p - y') := by
+  let f : WeakDual ℝ E → E → ℝ := fun φ y => φ (y - p)
+  have hconvEval : ∀ z : E, ConvexOn ℝ (dualBall E) fun φ : WeakDual ℝ E => φ z := by
+    intro z
+    refine ⟨dualBall_convex E, ?_⟩
+    intro φ _ ψ _ a b _ _ _
+    refine le_of_eq ?_
+    beta_reduce
+    have hadd : (a • φ + b • ψ) z = (a • φ) z + (b • ψ) z := rfl
+    have hsmulφ : (a • φ) z = a * φ z := rfl
+    have hsmulψ : (b • ψ) z = b * ψ z := rfl
+    rw [hadd, hsmulφ, hsmulψ, smul_eq_mul, smul_eq_mul]
+  have hfy : ∀ y ∈ Y, LowerSemicontinuousOn (fun φ => f φ y) (dualBall E) := by
+    intro y _
+    exact (WeakDual.eval_continuous (y - p)).continuousOn.lowerSemicontinuousOn
+  have hfy' : ∀ y ∈ Y, QuasiconvexOn ℝ (dualBall E) fun φ => f φ y := by
+    intro y _
+    exact (hconvEval (y - p)).quasiconvexOn
+  have hconc : ∀ φ : WeakDual ℝ E, ConcaveOn ℝ Y fun y => f φ y := by
+    intro φ
+    refine ⟨hYconv, ?_⟩
+    intro y _ y' _ a b _ _ hab
+    have hcomb : a • y + b • y' - p = a • (y - p) + b • (y' - p) := by
+      calc a • y + b • y' - p
+          = a • y + b • y' - (a + b) • p := by rw [hab, one_smul]
+        _ = a • y + b • y' - (a • p + b • p) := by rw [add_smul]
+        _ = (a • y - a • p) + (b • y' - b • p) := by abel
+        _ = a • (y - p) + b • (y' - p) := by rw [← smul_sub, ← smul_sub]
+    apply le_of_eq
+    simp only [f, hcomb, map_add, map_smul, smul_eq_mul]
+  have hfx : ∀ φ ∈ dualBall E, UpperSemicontinuousOn (fun y => f φ y) Y := by
+    intro φ _
+    have hcont : Continuous fun y : E => φ (y - p) := by
+      have : (fun y : E => φ (y - p)) = fun y => WeakDual.toStrongDual φ (y - p) := by
+        ext y; simp [WeakDual.toStrongDual_apply]
+      rw [this]
+      exact (WeakDual.toStrongDual φ).continuous.comp (continuous_id.sub continuous_const)
+    exact hcont.continuousOn.upperSemicontinuousOn
+  have hfx' : ∀ φ ∈ dualBall E, QuasiconcaveOn ℝ Y fun y => f φ y := by
+    intro φ _
+    exact (hconc φ).quasiconcaveOn
+  obtain ⟨φ, hφ, y, hy, hsaddle⟩ :=
+    Sion.exists_isSaddlePointOn (f := f) (dualBall_nonempty E) (dualBall_convex E)
+      (dualBall_isCompact E) hfy hfy' hYconv hYne hYcomp hfx hfx'
+  refine ⟨φ, hφ, y, hy, ?_⟩
+  intro φ' hφ' y' hy'
+  have hraw := hsaddle φ' hφ' y' hy'
+  -- `φ (y' - p) ≤ φ' (y - p)`
+  have hneg : φ (y' - p) = -φ (p - y') := by
+    rw [← WeakDual.toStrongDual_apply, ← WeakDual.toStrongDual_apply]
+    simp [map_neg, neg_sub]
+  have hneg' : φ' (y - p) = -φ' (p - y) := by
+    rw [← WeakDual.toStrongDual_apply, ← WeakDual.toStrongDual_apply]
+    simp [map_neg, neg_sub]
+  linarith
+
+/-- A positive dual-norm distance produces one functional with that gap against every point. -/
+theorem weakStar_uniform_gap {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    (p : E) {Y : Set E} (hYne : Y.Nonempty) (hYconv : Convex ℝ Y) (hYcomp : IsCompact Y)
+    (δ : ℝ) (hδ : ∀ y ∈ Y, δ ≤ ‖p - y‖) :
+    ∃ φ ∈ dualBall E, ∀ y ∈ Y, δ ≤ φ (p - y) := by
+  obtain ⟨φ, hφ, y, hy, hsaddle⟩ := weakStar_saddle p hYne hYconv hYcomp
+  obtain ⟨g, hg, hgy⟩ := exists_dual_vector'' ℝ (p - y)
+  let φ' : WeakDual ℝ E := StrongDual.toWeakDual g
+  have hφ' : φ' ∈ dualBall E := by
+    rw [dualBall, Set.mem_preimage, Metric.mem_closedBall, dist_zero_right,
+      StrongDual.toStrongDual_toWeakDual]
+    simpa using hg
+  refine ⟨φ, hφ, ?_⟩
+  intro y' hy'
+  have hpair : φ' (p - y) ≤ φ (p - y') := hsaddle φ' hφ' y' hy'
+  have hval : φ' (p - y) = ‖p - y‖ := by
+    simpa [φ', StrongDual.toWeakDual_apply] using hgy
+  linarith [hδ y hy]
+
+/-- The norm distance to a set and to its closure have the same infimum. -/
+theorem norm_inf_closure {E : Type*} [NormedAddCommGroup E] (p : E) (S : Set E)
+    (hne : S.Nonempty) :
+    sInf ((fun y => ‖p - y‖) '' closure S) = sInf ((fun y => ‖p - y‖) '' S) := by
+  let f : E → ℝ := fun y => ‖p - y‖
+  have hbdd : BddBelow (f '' closure S) := ⟨0, by rintro _ ⟨y, _, rfl⟩; exact norm_nonneg _⟩
+  have hbddS : BddBelow (f '' S) := ⟨0, by rintro _ ⟨y, _, rfl⟩; exact norm_nonneg _⟩
+  have hsubset : f '' S ⊆ f '' closure S := image_mono subset_closure
+  have hle : sInf (f '' closure S) ≤ sInf (f '' S) :=
+    csInf_le_csInf hbdd (hne.image f) hsubset
+  have hge : sInf (f '' S) ≤ sInf (f '' closure S) := by
+    refine le_csInf ((hne.mono subset_closure).image f) ?_
+    intro t ht
+    rcases ht with ⟨z, hz, rfl⟩
+    refine le_of_forall_pos_le_add fun ε hε => ?_
+    obtain ⟨y, hyS, hyd⟩ := Metric.mem_closure_iff.mp hz ε hε
+    have hfy : sInf (f '' S) ≤ f y := csInf_le hbddS ⟨y, hyS, rfl⟩
+    have hlip : |‖p - y‖ - ‖p - z‖| ≤ ‖z - y‖ := by
+      calc |‖p - y‖ - ‖p - z‖| ≤ ‖(p - y) - (p - z)‖ := abs_norm_sub_norm_le _ _
+        _ = ‖z - y‖ := by rw [sub_sub_sub_cancel_left]
+    have hdist : ‖z - y‖ < ε := by simpa [dist_eq_norm] using hyd
+    have hupper : ‖p - y‖ ≤ ‖p - z‖ + ‖z - y‖ := by
+      have := (abs_le.mp hlip).2
+      linarith
+    linarith
+  linarith
+
+/-! ### Countable dominating measure -/
+
+noncomputable def countableDominating {Ω : Type*} [MeasurableSpace Ω]
+    (P : Measure Ω) (Q : ℕ → Measure Ω) : Measure Ω :=
+  Measure.sum (fun n => ENNReal.ofReal ((1 / 2) ^ (n + 1)) • Q n) + ENNReal.ofReal (1 / 2) • P
+
+theorem countableDominating_abs {Ω : Type*} [MeasurableSpace Ω]
+    (P : Measure Ω) (Q : ℕ → Measure Ω) (n : ℕ) :
+    P ≪ countableDominating P Q ∧ Q n ≪ countableDominating P Q := by
+  have hPsmul : ENNReal.ofReal (1 / 2) • P ≤ countableDominating P Q := by
+    rw [Measure.le_iff]
+    intro s hs
+    simp only [countableDominating, add_apply]
+    exact le_add_left le_rfl
+  have hQterm : ENNReal.ofReal ((1 / 2) ^ (n + 1)) • Q n ≤ countableDominating P Q := by
+    rw [Measure.le_iff]
+    intro s hs
+    simp only [countableDominating, add_apply, Measure.sum_apply _ hs]
+    refine le_trans ?_ (le_add_right le_rfl)
+    exact le_tsum (fun i => (ENNReal.ofReal ((1 / 2) ^ (i + 1)) • Q i) s) n
+  have hPeq : P = ENNReal.ofReal 2 • (ENNReal.ofReal (1 / 2) • P) := by
+    rw [smul_smul, ← ENNReal.ofReal_mul (by norm_num : (0 : ℝ) ≤ 2)]
+    norm_num
+  have hQeq : Q n = ENNReal.ofReal (2 ^ (n + 1)) •
+      (ENNReal.ofReal ((1 / 2) ^ (n + 1)) • Q n) := by
+    rw [smul_smul, ← ENNReal.ofReal_mul (by positivity)]
+    congr 1
+    have : (2 : ℝ) ^ (n + 1) * ((1 / 2) ^ (n + 1)) = 1 := by
+      rw [← mul_pow]
+      norm_num
+    simpa using this.symm
+  constructor
+  · conv_lhs => rw [hPeq]
+    exact Measure.absolutelyContinuous_of_le_smul (by
+      rw [Measure.le_iff]
+      intro s hs
+      simp only [smul_apply, smul_eq_mul]
+      have hbase := (Measure.le_iff.mp hPsmul) s hs
+      simp only [smul_apply, smul_eq_mul] at hbase
+      exact mul_le_mul_of_nonneg_left hbase (zero_le : 0 ≤ ENNReal.ofReal 2))
+  · conv_lhs => rw [hQeq]
+    exact Measure.absolutelyContinuous_of_le_smul (by
+      rw [Measure.le_iff]
+      intro s hs
+      simp only [smul_apply, smul_eq_mul]
+      have hbase := (Measure.le_iff.mp hQterm) s hs
+      simp only [smul_apply, smul_eq_mul] at hbase
+      exact mul_le_mul_of_nonneg_left hbase
+        (zero_le : 0 ≤ ENNReal.ofReal (2 ^ (n + 1))))
+
+/-! ### Variance of a contaminated selection, as a pushforward measure -/
+
+theorem mixture_variance_push {Ω : Type*} [MeasurableSpace Ω] (P : Measure Ω)
+    [IsProbabilityMeasure P] (Z : Ω → ℝ) (hZ : Measurable Z)
+    (hZ1 : Integrable Z P) (hZ2 : Integrable (fun ω => Z ω ^ 2) P)
+    (ε a : ℝ) (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1) :
+    let ν := ENNReal.ofReal (1 - ε) • P.map Z + ENNReal.ofReal ε • Measure.dirac a
+    ∫ x, x ^ 2 ∂ν - (∫ x, x ∂ν) ^ 2 =
+      (1 - ε) * ((∫ ω, Z ω ^ 2 ∂P) - (∫ ω, Z ω ∂P) ^ 2) +
+        ε * (1 - ε) * (a - ∫ ω, Z ω ∂P) ^ 2 := by
+  intro ν
+  have h1nonneg : 0 ≤ 1 - ε := by linarith
+  have hId : AEStronglyMeasurable (fun x : ℝ => x) (P.map Z) := aestronglyMeasurable_id
+  have hSq : AEStronglyMeasurable (fun x : ℝ => x ^ 2) (P.map Z) :=
+    (continuous_pow 2).aestronglyMeasurable
+  have hmap1 : ∫ x, x ∂P.map Z = ∫ ω, Z ω ∂P :=
+    (integral_map hZ.aemeasurable hId).trans (by simp)
+  have hmap2 : ∫ x, x ^ 2 ∂P.map Z = ∫ ω, Z ω ^ 2 ∂P :=
+    (integral_map hZ.aemeasurable hSq).trans (by simp)
+  have hintId : Integrable (fun x : ℝ => x) (P.map Z) := by
+    rw [integrable_map_measure hId hZ.aemeasurable]
+    convert hZ1 using 1
+    rfl
+  have hintSq : Integrable (fun x : ℝ => x ^ 2) (P.map Z) := by
+    rw [integrable_map_measure hSq hZ.aemeasurable]
+    convert hZ2 using 1
+    funext x
+    rfl
+  have hintDir : Integrable (fun x : ℝ => x) (Measure.dirac a) :=
+    integrable_dirac (by finiteness)
+  have hintDir2 : Integrable (fun x : ℝ => x ^ 2) (Measure.dirac a) :=
+    integrable_dirac (by finiteness)
+  set μ := ∫ ω, Z ω ∂P
+  set sec := ∫ ω, Z ω ^ 2 ∂P
+  have hmean : ∫ x, x ∂ν = (1 - ε) * μ + ε * a := by
+    rw [integral_add_measure (hintId.smul_measure ENNReal.ofReal_ne_top)
+        (hintDir.smul_measure ENNReal.ofReal_ne_top),
+      integral_smul_measure, integral_smul_measure, integral_dirac,
+      ENNReal.toReal_ofReal h1nonneg, ENNReal.toReal_ofReal hε0, hmap1, smul_eq_mul, smul_eq_mul]
+  have hsecond : ∫ x, x ^ 2 ∂ν = (1 - ε) * sec + ε * a ^ 2 := by
+    rw [integral_add_measure (hintSq.smul_measure ENNReal.ofReal_ne_top)
+        (hintDir2.smul_measure ENNReal.ofReal_ne_top),
+      integral_smul_measure, integral_smul_measure, integral_dirac,
+      ENNReal.toReal_ofReal h1nonneg, ENNReal.toReal_ofReal hε0, hmap2, smul_eq_mul, smul_eq_mul]
+  have hid := mixture_variance_identity ε μ a (sec - μ ^ 2)
+  have hmul : (1 - ε) * sec = (1 - ε) * (sec - μ ^ 2) + (1 - ε) * μ ^ 2 := by ring
+  calc ∫ x, x ^ 2 ∂ν - (∫ x, x ∂ν) ^ 2
+      = (1 - ε) * sec + ε * a ^ 2 - ((1 - ε) * μ + ε * a) ^ 2 := by rw [hsecond, hmean]
+    _ = (1 - ε) * (sec - μ ^ 2) + (1 - ε) * μ ^ 2 + ε * a ^ 2 -
+          ((1 - ε) * μ + ε * a) ^ 2 := by rw [hmul]
+    _ = (1 - ε) * ((sec - μ ^ 2) + μ ^ 2) + ε * a ^ 2 -
+          ((1 - ε) * μ + ε * a) ^ 2 := by ring
+    _ = (1 - ε) * (sec - μ ^ 2) + ε * (1 - ε) * (a - μ) ^ 2 := hid
+
+/-- The expectation of `(J - I + 1) / 2` under an arbitrary joint law. -/
+theorem indicator_fold_expectation {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω)
+    [IsProbabilityMeasure μ] {I J : Ω → ℝ} (hI : Integrable I μ) (hJ : Integrable J μ) :
+    ∫ x, (J x - I x + 1) / 2 ∂μ =
+      (1 + (∫ x, J x ∂μ) - ∫ x, I x ∂μ) / 2 := by
+  have hfun : (fun x => (J x - I x + 1) / 2) =
+      fun x => (1 / 2) * ((J x - I x) + 1) := by
+    ext x; ring
+  have hsplit : (fun x => J x - I x) = J - I := by
+    ext x; simp [Pi.sub_apply]
+  have hplus : (fun x => (J x - I x) + 1) = (J - I) + fun _ => (1 : ℝ) := by
+    rw [← hsplit]
+    ext x; simp [Pi.add_apply]
+  rw [hfun, integral_const_mul, hplus, integral_add' (hJ.sub hI) (integrable_const 1),
+    integral_sub' hJ hI]
+  have hone : ∫ _ : Ω, (1 : ℝ) ∂μ = 1 := by
+    simp [integral_const, measureReal_def, IsProbabilityMeasure.measure_univ, ENNReal.toReal_one]
+  rw [hone]
+  ring
+
+/-- A product-law contamination of `(0, 1/2)` keeps both success probabilities in the stated rectangle. -/
+theorem contaminated_marginals (η hA hB : ℝ) (hη0 : 0 ≤ η) (hη1 : η ≤ 1)
+    (hA0 : 0 ≤ hA) (hA1 : hA ≤ 1) (hB0 : 0 ≤ hB) (hB1 : hB ≤ 1) :
+    0 ≤ η * hA ∧ η * hA ≤ η ∧
+      (1 - η) / 2 ≤ (1 - η) * (1 / 2) + η * hB ∧
+      (1 - η) * (1 / 2) + η * hB ≤ (1 + η) / 2 := by
+  refine ⟨by nlinarith, by nlinarith, by nlinarith, by nlinarith⟩
+
+/-- Every Bernoulli pair in that rectangle has negative variance gap when `η < 1/3`. -/
+theorem bernoulli_rectangle_negative (η a b : ℝ) (hη0 : 0 ≤ η) (hη : η < 1 / 3)
+    (ha0 : 0 ≤ a) (ha : a ≤ η) (hb0 : (1 - η) / 2 ≤ b) (hb1 : b ≤ (1 + η) / 2) :
+    a * (1 - a) - b * (1 - b) < 0 := by
+  have hη2 : η < 1 / 2 := by linarith
+  have haVar : a * (1 - a) ≤ η * (1 - η) := by
+    have hdiff : η * (1 - η) - a * (1 - a) = (η - a) * (1 - η - a) := by ring
+    have hrest : 0 ≤ 1 - η - a := by linarith
+    have hgap : 0 ≤ η - a := by linarith
+    nlinarith
+  have hdist : |b - 1 / 2| ≤ η / 2 := by
+    rw [abs_le]
+    constructor <;> linarith
+  have hbVar : (1 - η ^ 2) / 4 ≤ b * (1 - b) := by
+    have hid : b * (1 - b) = 1 / 4 - (b - 1 / 2) ^ 2 := by ring
+    have hsq : (b - 1 / 2) ^ 2 ≤ (η / 2) ^ 2 :=
+      (sq_le_sq).2 (by
+        rw [abs_of_nonneg (by linarith : (0 : ℝ) ≤ η / 2)]
+        exact hdist)
+    have hpow : (η / 2) ^ 2 = η ^ 2 / 4 := by ring
+    have hmin : 1 / 4 - η ^ 2 / 4 = (1 - η ^ 2) / 4 := by ring
+    linarith
+  have hscalar := two_point_contamination_gap η hη0 hη
+  linarith
+
+/-- Pushing a sample forward cannot increase the test distance. -/
+theorem dTest_map_le {Ω Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω']
+    (T : Ω → Ω') (hT : Measurable T) (P Q : Measure Ω)
+    [IsProbabilityMeasure P] [IsProbabilityMeasure Q] :
+    dTest (P.map T) (Q.map T) ≤ dTest P Q := by
+  refine csSup_le ?_ ?_
+  · exact ⟨0, 0, measurable_const, fun _ => le_rfl, fun _ => zero_le_one,
+      integrable_const 0, integrable_const 0, by simp⟩
+  · intro t ht
+    rcases ht with ⟨ψ, hmeas, h0, h1, hiP, hiQ, rfl⟩
+    have hcomp : Measurable (ψ ∘ T) := hmeas.comp hT
+    have hintP : Integrable (ψ ∘ T) P := by
+      rw [← integrable_map_measure hiP.aestronglyMeasurable hT.aemeasurable]
+      simpa [Function.comp] using hiP
+    have hintQ : Integrable (ψ ∘ T) Q := by
+      rw [← integrable_map_measure hiQ.aestronglyMeasurable hT.aemeasurable]
+      simpa [Function.comp] using hiQ
+    have hgap : ∫ y, ψ y ∂P.map T - ∫ y, ψ y ∂Q.map T =
+        ∫ x, (ψ ∘ T) x ∂P - ∫ x, (ψ ∘ T) x ∂Q := by
+      rw [integral_map hT.aemeasurable hmeas.aestronglyMeasurable,
+        integral_map hT.aemeasurable hmeas.aestronglyMeasurable]
+      rfl
+    rw [hgap]
+    exact test_gap_le_dTest P Q hcomp (fun x => h0 (T x)) (fun x => h1 (T x)) hintP hintQ
 
 end
 
