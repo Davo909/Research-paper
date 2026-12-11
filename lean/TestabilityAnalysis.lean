@@ -9,6 +9,8 @@ import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 import Mathlib.MeasureTheory.Measure.Continuity
 import Mathlib.Topology.Order.Compact
 import Mathlib.Analysis.SpecialFunctions.Sqrt
+import Mathlib.Order.Bounds.Defs
+import Mathlib.Order.ConditionallyCompleteLattice.Basic
 
 /-!
 Applications of Sion's minimax theorem and the measure-theoretic arguments
@@ -295,6 +297,8 @@ theorem posPart_tendsto_zero
 theorem margin_expectation (p q : ℝ) :
     (1 + (q - p)) / 2 = ((q - p) + 1) / 2 := by ring
 
+/-- Scalar comparison for the scaled margin. If `θ < 0` then `α(1+θ) < α`, and if
+`δ ≤ θ'` then `α(1+δ) ≤ α(1+θ')`. This is not a statement about a probability. -/
 theorem margin_level_power (α δ : ℝ) (hα0 : 0 < α) (hα2 : α ≤ 1 / 2) (hδ : 0 ≤ δ) :
     ∀ θ : ℝ, θ < 0 → α * (1 + θ) < α ∧ ∀ θ' : ℝ, δ ≤ θ' → α * (1 + δ) ≤ α * (1 + θ') := by
   intro θ hθ
@@ -303,10 +307,12 @@ theorem margin_level_power (α δ : ℝ) (hα0 : 0 < α) (hα2 : α ≤ 1 / 2) (
   · intro θ' hθ'
     nlinarith
 
-/-- The two-point pair saturates the distance `(δ + ε) / 2`. -/
+/-- Arithmetic identity `((1+δ)/2) - ((1-ε)/2) = (δ+ε)/2`. -/
 theorem two_point_distance (δ ε : ℝ) :
     ((1 + δ) / 2 - (1 - ε) / 2) = (δ + ε) / 2 := by ring
 
+/-- For `δ > 0`, the joint-law constant satisfies `δ / 2 < δ`. The disjunction is
+that comparison, not a comparison of `κ(δ)` with `δ / 2`. -/
 theorem margin_constant_sharp (δ : ℝ) (hδ : 0 < δ) :
     ∀ ε : ℝ, 0 < ε → (δ + ε) / 2 < δ ∨ δ / 2 < δ := by
   intro _ _
@@ -496,7 +502,8 @@ theorem two_point_midpoint (ε : ℝ) :
     ((ε + ε) / 2 = ε) ∧ ((0 + 1 : ℝ) / 2 = 1 / 2) := by
   constructor <;> ring
 
-/-- Coordinate formula for `d` between that midpoint and the law `(0, 1/2)`. -/
+/-- The four cell terms comparing `(ε, 1/2)` with `(0, 1/2)` sum to `ε`.
+This is coordinate arithmetic, not a distance between probability laws. -/
 theorem two_point_hull_distance (ε : ℝ) (hε : 0 ≤ ε) :
     max ((1 - ε) / 2 - 1 / 2) 0 + max ((1 - ε) / 2 - 1 / 2) 0
       + max (ε / 2) 0 + max (ε / 2) 0 = ε := by
@@ -506,7 +513,8 @@ theorem two_point_hull_distance (ε : ℝ) (hε : 0 ≤ ε) :
   have hpos : 0 ≤ ε / 2 := by linarith
   simp [max_eq_right hneg, max_eq_left hpos]
 
-/-- For contamination weight `η < 1/3`, the variance upper bound stays negative. -/
+/-- The scalar inequality `η(1-η) - (1-η^2)/4 < 0` for `0 ≤ η < 1/3`.
+The identification of this expression with a contaminated variance is not proved here. -/
 theorem two_point_contamination_gap (η : ℝ) (hη : 0 ≤ η) (hη1 : η < 1 / 3) :
     η * (1 - η) - (1 - η ^ 2) / 4 < 0 := by
   nlinarith
@@ -1221,6 +1229,608 @@ theorem kappa_corner_high_reflect {δ : ℝ} (hδ0 : (3 : ℝ) / 4 ≤ δ) (hδ1
   have h1 : (1 : ℝ) - 0 = 1 := by ring
   rw [h1] at hsame
   linarith
+
+/-! ### Supremum over tests, the exact distance, and the packaged infimum -/
+
+def testGap (φ00 φ01 φ10 φ11 p q u v : ℝ) : ℝ :=
+  φ00 * ((1 - p) * (1 - q) - (1 - u) * (1 - v)) +
+    φ01 * ((1 - p) * q - (1 - u) * v) +
+    φ10 * (p * (1 - q) - u * (1 - v)) +
+    φ11 * (p * q - u * v)
+
+def bernoulliTests (p q u v : ℝ) : Set ℝ :=
+  {g | ∃ φ00 φ01 φ10 φ11 : ℝ,
+    0 ≤ φ00 ∧ φ00 ≤ 1 ∧ 0 ≤ φ01 ∧ φ01 ≤ 1 ∧ 0 ≤ φ10 ∧ φ10 ≤ 1 ∧ 0 ≤ φ11 ∧ φ11 ≤ 1 ∧
+      g = testGap φ00 φ01 φ10 φ11 p q u v}
+
+def posCoeff (d : ℝ) : ℝ := if 0 ≤ d then 1 else 0
+
+theorem posCoeff_bounds (d : ℝ) : 0 ≤ posCoeff d ∧ posCoeff d ≤ 1 := by
+  unfold posCoeff
+  split_ifs <;> norm_num
+
+theorem posCoeff_mul (d : ℝ) : posCoeff d * d = max d 0 := by
+  unfold posCoeff
+  split_ifs with h
+  · simp [max_eq_left h]
+  · simp [max_eq_right (le_of_not_ge h)]
+
+theorem abs_max0_sub (x y : ℝ) : |max x 0 - max y 0| ≤ |x - y| := by
+  by_cases hx : 0 ≤ x <;> by_cases hy : 0 ≤ y
+  · simp [max_eq_left hx, max_eq_left hy]
+  · simp only [max_eq_left hx, max_eq_right (le_of_not_ge hy), sub_zero, abs_of_nonneg hx]
+    have hxy : 0 ≤ x - y := by linarith
+    rw [abs_of_nonneg hxy]
+    linarith
+  · simp only [max_eq_right (le_of_not_ge hx), max_eq_left hy, zero_sub, abs_neg, abs_of_nonneg hy]
+    have hyx : 0 ≤ y - x := by linarith
+    rw [abs_sub_comm, abs_of_nonneg hyx]
+    linarith
+  · simp [max_eq_right (le_of_not_ge hx), max_eq_right (le_of_not_ge hy)]
+
+/-- Every `[0,1]`-valued test has gap at most `tvBernoulli`, and the indicator of the
+positive cells attains that value. So the cell formula is the supremum in the definition of `d`. -/
+theorem tvBernoulli_isGreatest (p q u v : ℝ) :
+    IsGreatest (bernoulliTests p q u v) (tvBernoulli p q u v) := by
+  let d00 := (1 - p) * (1 - q) - (1 - u) * (1 - v)
+  let d01 := (1 - p) * q - (1 - u) * v
+  let d10 := p * (1 - q) - u * (1 - v)
+  let d11 := p * q - u * v
+  have hbd00 := posCoeff_bounds d00
+  have hbd01 := posCoeff_bounds d01
+  have hbd10 := posCoeff_bounds d10
+  have hbd11 := posCoeff_bounds d11
+  constructor
+  · refine ⟨posCoeff d00, posCoeff d01, posCoeff d10, posCoeff d11,
+      hbd00.1, hbd00.2, hbd01.1, hbd01.2, hbd10.1, hbd10.2, hbd11.1, hbd11.2, ?_⟩
+    unfold tvBernoulli testGap
+    rw [posCoeff_mul, posCoeff_mul, posCoeff_mul, posCoeff_mul]
+  · intro g hg
+    rcases hg with ⟨φ00, φ01, φ10, φ11, h00, h00', h01, h01', h10, h10', h11, h11', rfl⟩
+    simpa [testGap] using
+      expectation_le_tv h00 h00' h01 h01' h10 h10' h11 h11'
+
+def tvAtoms (a00 a01 a10 a11 b00 b01 b10 b11 : ℝ) : ℝ :=
+  max (a00 - b00) 0 + max (a01 - b01) 0 + max (a10 - b10) 0 + max (a11 - b11) 0
+
+def atomGap (φ00 φ01 φ10 φ11 a00 a01 a10 a11 b00 b01 b10 b11 : ℝ) : ℝ :=
+  φ00 * (a00 - b00) + φ01 * (a01 - b01) + φ10 * (a10 - b10) + φ11 * (a11 - b11)
+
+def atomTests (a00 a01 a10 a11 b00 b01 b10 b11 : ℝ) : Set ℝ :=
+  {g | ∃ φ00 φ01 φ10 φ11 : ℝ,
+    0 ≤ φ00 ∧ φ00 ≤ 1 ∧ 0 ≤ φ01 ∧ φ01 ≤ 1 ∧ 0 ≤ φ10 ∧ φ10 ≤ 1 ∧ 0 ≤ φ11 ∧ φ11 ≤ 1 ∧
+      g = atomGap φ00 φ01 φ10 φ11 a00 a01 a10 a11 b00 b01 b10 b11}
+
+theorem atomGap_le_tv {φ00 φ01 φ10 φ11 a00 a01 a10 a11 b00 b01 b10 b11 : ℝ}
+    (h00 : 0 ≤ φ00) (h00' : φ00 ≤ 1) (h01 : 0 ≤ φ01) (h01' : φ01 ≤ 1)
+    (h10 : 0 ≤ φ10) (h10' : φ10 ≤ 1) (h11 : 0 ≤ φ11) (h11' : φ11 ≤ 1) :
+    atomGap φ00 φ01 φ10 φ11 a00 a01 a10 a11 b00 b01 b10 b11 ≤
+      tvAtoms a00 a01 a10 a11 b00 b01 b10 b11 := by
+  unfold atomGap tvAtoms
+  have h00d := mul_le_posPart (d := a00 - b00) h00 h00'
+  have h01d := mul_le_posPart (d := a01 - b01) h01 h01'
+  have h10d := mul_le_posPart (d := a10 - b10) h10 h10'
+  have h11d := mul_le_posPart (d := a11 - b11) h11 h11'
+  linarith
+
+theorem tvAtoms_isGreatest (a00 a01 a10 a11 b00 b01 b10 b11 : ℝ) :
+    IsGreatest (atomTests a00 a01 a10 a11 b00 b01 b10 b11)
+      (tvAtoms a00 a01 a10 a11 b00 b01 b10 b11) := by
+  let d00 := a00 - b00
+  let d01 := a01 - b01
+  let d10 := a10 - b10
+  let d11 := a11 - b11
+  have hbd00 := posCoeff_bounds d00
+  have hbd01 := posCoeff_bounds d01
+  have hbd10 := posCoeff_bounds d10
+  have hbd11 := posCoeff_bounds d11
+  constructor
+  · refine ⟨posCoeff d00, posCoeff d01, posCoeff d10, posCoeff d11,
+      hbd00.1, hbd00.2, hbd01.1, hbd01.2, hbd10.1, hbd10.2, hbd11.1, hbd11.2, ?_⟩
+    unfold tvAtoms atomGap
+    rw [posCoeff_mul, posCoeff_mul, posCoeff_mul, posCoeff_mul]
+  · intro g hg
+    rcases hg with ⟨φ00, φ01, φ10, φ11, h00, h00', h01, h01', h10, h10', h11, h11', rfl⟩
+    exact atomGap_le_tv h00 h00' h01 h01' h10 h10' h11 h11'
+
+theorem fold_expectation {a00 a01 a10 a11 : ℝ}
+    (hsum : a00 + a01 + a10 + a11 = 1) :
+    a00 * (1 / 2) + a01 * 1 + a10 * 0 + a11 * (1 / 2) =
+      (1 + (a01 - a10)) / 2 := by
+  linarith
+
+/-- For an arbitrary joint law of the two bits, a mean gap `δ` forces total variation
+at least `δ / 2`. Here total variation is the supremum of test gaps on the four atoms. -/
+theorem joint_tv_ge_half {δ a00 a01 a10 a11 b00 b01 b10 b11 : ℝ}
+    (hsumA : a00 + a01 + a10 + a11 = 1) (hsumB : b00 + b01 + b10 + b11 = 1)
+    (hδ : δ ≤ (a01 - a10) - (b01 - b10)) :
+    δ / 2 ≤ tvAtoms a00 a01 a10 a11 b00 b01 b10 b11 := by
+  have hA := fold_expectation hsumA
+  have hB := fold_expectation hsumB
+  have hgap : atomGap (1 / 2) 1 0 (1 / 2) a00 a01 a10 a11 b00 b01 b10 b11 =
+      ((a01 - a10) - (b01 - b10)) / 2 := by
+    unfold atomGap
+    linarith
+  have htest : atomGap (1 / 2) 1 0 (1 / 2) a00 a01 a10 a11 b00 b01 b10 b11 ≤
+      tvAtoms a00 a01 a10 a11 b00 b01 b10 b11 :=
+    atomGap_le_tv (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+      (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  linarith
+
+/-- The dependent pair on `(0,1)` and `(1,0)` has distance `(δ+ε)/2`. -/
+theorem dependent_pair_distance {δ ε : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ ≤ 1) (hε0 : 0 ≤ ε)
+    (hε1 : ε ≤ 1) :
+    let a01 := (1 + δ) / 2
+    let a10 := (1 - δ) / 2
+    let b01 := (1 - ε) / 2
+    let b10 := (1 + ε) / 2
+    a01 - a10 = δ ∧ b01 - b10 = -ε ∧
+      tvAtoms 0 a01 a10 0 0 b01 b10 0 = (δ + ε) / 2 := by
+  intro a01 a10 b01 b10
+  refine ⟨by ring, by ring, ?_⟩
+  have h01 : a01 - b01 = (δ + ε) / 2 := by ring
+  have h10 : a10 - b10 = -((δ + ε) / 2) := by ring
+  unfold tvAtoms
+  rw [h01, h10]
+  have hpos : 0 ≤ (δ + ε) / 2 := by linarith
+  have hneg : -((δ + ε) / 2) ≤ 0 := by linarith
+  simp [max_eq_left hpos, max_eq_right hneg, max_eq_right (show (0 : ℝ) - 0 ≤ 0 by norm_num)]
+
+/-- For `0 < δ < 1` the extremal pair is not a product: the `(1,1)` cell is empty,
+while both marginals charge `{1}`. -/
+theorem dependent_not_product {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ < 1) :
+    (0 : ℝ) < ((1 - δ) / 2) * ((1 + δ) / 2) ∧
+      ((1 - δ) / 2) * ((1 + δ) / 2) = (1 - δ ^ 2) / 4 := by
+  constructor
+  · nlinarith
+  · ring
+
+theorem kappa_lt_delta {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) : kappa δ < δ := by
+  by_cases h : δ ≤ (3 : ℝ) / 4
+  · have hkappa : kappa δ = 1 - Real.sqrt (1 - δ) := by
+      unfold kappa
+      rw [if_pos h]
+    rw [hkappa]
+    set s := Real.sqrt (1 - δ)
+    have hs : s ^ 2 = 1 - δ := Real.sq_sqrt (by linarith)
+    have hs1 : s < 1 := by
+      rw [← Real.sqrt_one]
+      exact Real.sqrt_lt_sqrt (by linarith) (by linarith : 1 - δ < 1)
+    have hs0 : 0 < s := by
+      have hne : s ≠ 0 := by
+        intro hz
+        have : s ^ 2 = 0 := by rw [hz]; ring
+        linarith [hs]
+      exact lt_of_le_of_ne (Real.sqrt_nonneg _) (Ne.symm hne)
+    have hsqlt : s ^ 2 < s := by
+      have hmul := mul_lt_mul_of_pos_left hs1 hs0
+      have : s * s = s ^ 2 := by ring
+      linarith
+    have hdelta : 1 - s ^ 2 = δ := by rw [hs]; ring
+    have : 1 - s < 1 - s ^ 2 := by linarith
+    linarith
+  · push_neg at h
+    have hkappa : kappa δ = δ - 1 / 4 := by
+      unfold kappa
+      rw [if_neg (not_le.mpr h)]
+    linarith
+
+theorem kappa_gt_half {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) : δ / 2 < kappa δ := by
+  by_cases h : δ ≤ (3 : ℝ) / 4
+  · have hkappa : kappa δ = 1 - Real.sqrt (1 - δ) := by
+      unfold kappa
+      rw [if_pos h]
+    rw [hkappa]
+    set s := Real.sqrt (1 - δ)
+    have hs : s ^ 2 = 1 - δ := Real.sq_sqrt (by linarith)
+    have hs1 : s < 1 := by
+      rw [← Real.sqrt_one]
+      exact Real.sqrt_lt_sqrt (by linarith) (by linarith)
+    have hsq : 0 < (s - 1) ^ 2 := by
+      have : s - 1 ≠ 0 := by linarith
+      exact sq_pos_of_ne_zero this
+    have : 0 < (s - 1) ^ 2 := hsq
+    have : δ / 2 < 1 - s := by
+      nlinarith [hs]
+    linarith
+  · push_neg at h
+    have hkappa : kappa δ = δ - 1 / 4 := by
+      unfold kappa
+      rw [if_neg (not_le.mpr h)]
+    linarith
+
+/-- In the agreeing-cell case, every null product is at least `(1-p) - s` away. -/
+theorem agreeing_cell_lower {p q u v : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (hq0 : 0 ≤ q)
+    (hq1 : q ≤ 1) (hu0 : 0 ≤ u) (hu1 : u ≤ 1) (hv0 : 0 ≤ v) (hv1 : v ≤ 1) (huv : v ≤ u)
+    (hagree : 1 / 4 ≤ (1 - p) * (1 - q)) :
+    (1 - p) - Real.sqrt ((1 - p) * (1 - q)) ≤ tvBernoulli p q u v := by
+  set s := Real.sqrt ((1 - p) * (1 - q))
+  have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+  have hs12 : 1 / 2 ≤ s := by
+    have : (1 / 2) ^ 2 ≤ (1 - p) * (1 - q) := by nlinarith
+    exact sqrt_ge_of_sq hs0 (by norm_num) (by
+      rw [Real.sq_sqrt (by nlinarith : 0 ≤ (1 - p) * (1 - q))]
+      nlinarith)
+  have hs1 : s ≤ 1 := by
+    have : (1 - p) * (1 - q) ≤ 1 := by nlinarith
+    have : s ≤ Real.sqrt 1 := Real.sqrt_le_sqrt this
+    simpa using this
+  set c := 1 - 1 / (2 * s)
+  have hc0 : 0 ≤ c := by
+    have : 1 / (2 * s) ≤ 1 := by
+      have hspos : 0 < s := by linarith
+      rw [div_le_one (by positivity : (0 : ℝ) < 2 * s)]
+      linarith
+    linarith
+  have hc1 : c ≤ 1 := by
+    have : 0 ≤ 1 / (2 * s) := by positivity
+    linarith
+  have hquad : ∀ x : ℝ, 0 ≤ x → x ≤ 1 → x - (1 - c) * x ^ 2 ≤ s / 2 := by
+    intro x _ _
+    have hb : 1 - c = 1 / (2 * s) := by simp [c]
+    have hmax : x - (1 / (2 * s)) * x ^ 2 ≤ s / 2 := by
+      have hspos : 0 < s := by linarith
+      have : s / 2 - (x - (1 / (2 * s)) * x ^ 2) = (1 / (2 * s)) * (x - s) ^ 2 := by
+        field_simp; ring
+      nlinarith [sq_nonneg (x - s)]
+    simpa [hb] using hmax
+  have hEQ : (1 - u) * (c + (1 - c) * v) ≤ s / 2 := by
+    have hvx : v ≤ u := by linarith
+    have hcmp : c + (1 - c) * v ≤ c + (1 - c) * u := by nlinarith [hvx, hc1]
+    have hmul : (1 - u) * (c + (1 - c) * v) ≤ (1 - u) * (c + (1 - c) * u) :=
+      mul_le_mul_of_nonneg_left hcmp (by linarith [hu1])
+    have hid : (1 - u) * (c + (1 - c) * u) = (1 - u) - (1 - c) * (1 - u) ^ 2 := by ring
+    have := hquad (1 - u) (by linarith) (by linarith)
+    linarith
+  have hEP : (1 - p) * (1 - q) * c + (1 - p) * q = (1 - p) - s / 2 := by
+    have hs2 : s ^ 2 = (1 - p) * (1 - q) := Real.sq_sqrt (by nlinarith)
+    have hspos : s ≠ 0 := by linarith
+    have hcancel : s ^ 2 * (1 / (2 * s)) = s / 2 := by field_simp [hspos]
+    calc
+      (1 - p) * (1 - q) * c + (1 - p) * q
+          = s ^ 2 * (1 - 1 / (2 * s)) + (1 - p) * q := by rw [hs2]
+      _ = s ^ 2 - s ^ 2 * (1 / (2 * s)) + (1 - p) * q := by ring
+      _ = s ^ 2 - s / 2 + (1 - p) * q := by rw [hcancel]
+      _ = (1 - p) * (1 - q) - s / 2 + (1 - p) * q := by rw [hs2]
+      _ = (1 - p) - s / 2 := by ring
+  have hgap : (1 - p) - s ≤
+      (1 - p) * (1 - q) * c + (1 - p) * q -
+        ((1 - u) * (1 - v) * c + (1 - u) * v) := by
+    have hnullform : (1 - u) * (1 - v) * c + (1 - u) * v =
+        (1 - u) * (c + (1 - c) * v) := by ring
+    linarith [hEP, hEQ, hnullform]
+  have htest : (1 - p) * (1 - q) * c + (1 - p) * q -
+      ((1 - u) * (1 - v) * c + (1 - u) * v) ≤ tvBernoulli p q u v := by
+    have := expectation_le_tv (φ00 := c) (φ01 := 1) (φ10 := 0) (φ11 := 0)
+      (p := p) (q := q) (u := u) (v := v) hc0 hc1
+      (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+      (by norm_num) (by norm_num)
+    have hrewrite :
+        c * ((1 - p) * (1 - q) - (1 - u) * (1 - v)) +
+            1 * ((1 - p) * q - (1 - u) * v) +
+            0 * (p * (1 - q) - u * (1 - v)) +
+            0 * (p * q - u * v)
+          = (1 - p) * (1 - q) * c + (1 - p) * q -
+            ((1 - u) * (1 - v) * c + (1 - u) * v) := by ring
+    linarith [this, hrewrite]
+  linarith [hgap, htest]
+
+theorem agreeing_cell_attained {p q : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (hq0 : 0 ≤ q)
+    (hq1 : q ≤ 1) (hpq : p ≤ q) (hagree : 1 / 4 ≤ (1 - p) * (1 - q)) :
+    let s := Real.sqrt ((1 - p) * (1 - q))
+    tvBernoulli p q (1 - s) (1 - s) = (1 - p) - s := by
+  intro s
+  have hs : s ^ 2 = (1 - p) * (1 - q) := Real.sq_sqrt (by nlinarith)
+  have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+  have h10sign : 1 - q ≤ s := cell10_root hpq hq1
+  have h11sign : s ≤ ((1 - p) + (1 - q)) / 2 := sqrt_am_gm (by linarith) (by linarith)
+  have hcancel : 1 - (1 - s) = s := by ring
+  have h10le : (1 - q) - s ≤ 0 := by linarith [h10sign]
+  have h11le : 2 * s + p + q - 2 ≤ 0 := by linarith [h11sign]
+  have h01ge : 0 ≤ (1 - p) - s := by
+    have hsq : s ^ 2 ≤ (1 - p) ^ 2 := by nlinarith [hs, hpq]
+    have : s ≤ 1 - p := sqrt_ge_of_sq (by linarith) hs0 hsq
+    linarith
+  unfold tvBernoulli
+  rw [hcancel]
+  have h00 : (1 - p) * (1 - q) - s * s = 0 := by nlinarith [hs]
+  have h01 : (1 - p) * q - s * (1 - s) = (1 - p) - s := by nlinarith [hs]
+  have h10 : p * (1 - q) - (1 - s) * s = (1 - q) - s := by nlinarith [hs]
+  have h11 : p * q - (1 - s) * (1 - s) = 2 * s + p + q - 2 := by nlinarith [hs]
+  rw [h00, h01, h10, h11, max_eq_right (show (0 : ℝ) ≤ 0 by norm_num),
+    max_eq_left h01ge, max_eq_right h10le, max_eq_right h11le]
+  ring
+
+/-- The distance from one product law to the closed null half-plane. -/
+def rho (p q : ℝ) : ℝ :=
+  if 1 / 4 ≤ (1 - p) * (1 - q) then (1 - p) - Real.sqrt ((1 - p) * (1 - q))
+  else if 1 / 4 ≤ p * q then q - Real.sqrt (p * q)
+  else (1 - p) * q - 1 / 4
+
+def nullDistances (p q : ℝ) : Set ℝ :=
+  {d | ∃ u v : ℝ, 0 ≤ u ∧ u ≤ 1 ∧ 0 ≤ v ∧ v ≤ 1 ∧ v ≤ u ∧ d = tvBernoulli p q u v}
+
+theorem indicator_cell_lower {p q u v : ℝ} (hu0 : 0 ≤ u) (hu1 : u ≤ 1) (hv0 : 0 ≤ v)
+    (hv1 : v ≤ 1) (huv : v ≤ u) :
+    (1 - p) * q - 1 / 4 ≤ tvBernoulli p q u v := by
+  have hnull : (1 - u) * v ≤ 1 / 4 := null_cell_quarter hu0 hu1 hv0 hv1 huv
+  have := expectation_le_tv (φ00 := 0) (φ01 := 1) (φ10 := 0) (φ11 := 0)
+    (p := p) (q := q) (u := u) (v := v)
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  simp only [zero_mul, one_mul, add_zero, zero_add] at this
+  linarith
+
+theorem third_case_attained {p q : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (hq0 : 0 ≤ q)
+    (hq1 : q ≤ 1) (hpq : p ≤ q) (h1 : (1 - p) * (1 - q) ≤ 1 / 4) (h2 : p * q ≤ 1 / 4) :
+    tvBernoulli p q (1 / 2) (1 / 2) = (1 - p) * q - 1 / 4 := by
+  have hp2 : p ≤ 1 / 2 := by
+    by_contra hgt
+    have hp : 1 / 2 < p := lt_of_not_ge hgt
+    have : 1 / 4 < p * q := by nlinarith
+    linarith
+  have h10mass : p * (1 - q) ≤ 1 / 4 := by
+    have hle : p * (1 - q) ≤ p * (1 - p) := by nlinarith
+    have hquad : p * (1 - p) ≤ 1 / 4 := by nlinarith [sq_nonneg (p - 1 / 2)]
+    linarith
+  have h01mass : 1 / 4 ≤ (1 - p) * q := by
+    have hsum : (1 - p) * (1 - q) + (1 - p) * q + p * (1 - q) + p * q = 1 := by ring
+    linarith
+  unfold tvBernoulli
+  have h00 : (1 - p) * (1 - q) - (1 - 1 / 2) * (1 - 1 / 2) ≤ 0 := by linarith
+  have h01 : (1 - p) * q - (1 - 1 / 2) * (1 / 2) = (1 - p) * q - 1 / 4 := by ring
+  have h10 : p * (1 - q) - (1 / 2) * (1 - 1 / 2) ≤ 0 := by linarith
+  have h11 : p * q - (1 / 2) * (1 / 2) ≤ 0 := by linarith
+  have h01ge : 0 ≤ (1 - p) * q - 1 / 4 := by linarith
+  rw [max_eq_right h00, h01, max_eq_right h10, max_eq_right h11, max_eq_left h01ge]
+  ring
+
+/-- Equation (the three-case distance): for `q ≥ p`, the distance from
+`Bernoulli(p) ⊗ Bernoulli(q)` to the closed null half-plane equals `rho p q`. -/
+theorem rho_isLeast {p q : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (hq0 : 0 ≤ q) (hq1 : q ≤ 1)
+    (hpq : p ≤ q) : IsLeast (nullDistances p q) (rho p q) := by
+  by_cases h1 : 1 / 4 ≤ (1 - p) * (1 - q)
+  · have hrho : rho p q = (1 - p) - Real.sqrt ((1 - p) * (1 - q)) := by
+      unfold rho
+      rw [if_pos h1]
+    rw [hrho]
+    constructor
+    · let s := Real.sqrt ((1 - p) * (1 - q))
+      refine ⟨1 - s, 1 - s, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      · have : s ≤ 1 := by
+          have : (1 - p) * (1 - q) ≤ 1 := by nlinarith
+          simpa [s, Real.sqrt_one] using Real.sqrt_le_sqrt this
+        linarith [Real.sqrt_nonneg ((1 - p) * (1 - q))]
+      · have : 0 ≤ s := Real.sqrt_nonneg _
+        linarith
+      · have : s ≤ 1 := by
+          have : (1 - p) * (1 - q) ≤ 1 := by nlinarith
+          simpa [s, Real.sqrt_one] using Real.sqrt_le_sqrt this
+        linarith [Real.sqrt_nonneg ((1 - p) * (1 - q))]
+      · have : 0 ≤ s := Real.sqrt_nonneg _
+        linarith
+      · exact le_rfl
+      · exact (agreeing_cell_attained hp0 hp1 hq0 hq1 hpq h1).symm
+    · intro d hd
+      rcases hd with ⟨u, v, hu0, hu1, hv0, hv1, huv, rfl⟩
+      exact agreeing_cell_lower hp0 hp1 hq0 hq1 hu0 hu1 hv0 hv1 huv h1
+  · by_cases h2 : 1 / 4 ≤ p * q
+    · have hrho : rho p q = q - Real.sqrt (p * q) := by
+        unfold rho
+        rw [if_neg h1, if_pos h2]
+      rw [hrho]
+      set s := Real.sqrt (p * q)
+      have hrev_agree : 1 / 4 ≤ (1 - (1 - q)) * (1 - (1 - p)) := by
+        have : (1 - (1 - q)) * (1 - (1 - p)) = p * q := by ring
+        linarith
+      constructor
+      · refine ⟨s, s, Real.sqrt_nonneg _, ?_, Real.sqrt_nonneg _, ?_, le_rfl, ?_⟩
+        · have : p * q ≤ 1 := by nlinarith
+          simpa [s, Real.sqrt_one] using Real.sqrt_le_sqrt this
+        · have : p * q ≤ 1 := by nlinarith
+          simpa [s, Real.sqrt_one] using Real.sqrt_le_sqrt this
+        · have hatt := agreeing_cell_attained (p := 1 - q) (q := 1 - p)
+            (by linarith) (by linarith) (by linarith) (by linarith) (by linarith) hrev_agree
+          have hsqrt : Real.sqrt ((1 - (1 - q)) * (1 - (1 - p))) = s := by
+            have hprod : (1 - (1 - q)) * (1 - (1 - p)) = p * q := by ring
+            rw [hprod]
+          have htv := tv_reflect (1 - q) (1 - p)
+            (1 - Real.sqrt ((1 - (1 - q)) * (1 - (1 - p))))
+            (1 - Real.sqrt ((1 - (1 - q)) * (1 - (1 - p))))
+          rw [hsqrt] at htv hatt
+          have hcancel' : tvBernoulli p q s s =
+              tvBernoulli (1 - (1 - p)) (1 - (1 - q)) (1 - (1 - s)) (1 - (1 - s)) := by
+            congr <;> ring
+          exact (hcancel'.trans htv |>.trans hatt |>.trans (by ring : (1 - (1 - q)) - s = q - s)).symm
+      · intro d hd
+        rcases hd with ⟨u, v, hu0, hu1, hv0, hv1, huv, rfl⟩
+        have hlow := agreeing_cell_lower (p := 1 - q) (q := 1 - p) (u := 1 - v) (v := 1 - u)
+          (by linarith) (by linarith) (by linarith) (by linarith) (by linarith) (by linarith)
+          (by linarith) (by linarith) (by linarith) hrev_agree
+        have hsqrt : Real.sqrt ((1 - (1 - q)) * (1 - (1 - p))) = s := by
+          have hprod : (1 - (1 - q)) * (1 - (1 - p)) = p * q := by ring
+          rw [hprod]
+        have hq' : (1 : ℝ) - (1 - q) = q := by ring
+        rw [hsqrt, hq'] at hlow
+        have htv := tv_reflect p q u v
+        linarith
+    · have hrho : rho p q = (1 - p) * q - 1 / 4 := by
+        unfold rho
+        rw [if_neg h1, if_neg h2]
+      rw [hrho]
+      have h1le : (1 - p) * (1 - q) ≤ 1 / 4 := le_of_not_ge h1
+      have h2le : p * q ≤ 1 / 4 := le_of_not_ge h2
+      constructor
+      · refine ⟨1 / 2, 1 / 2, by norm_num, by norm_num, by norm_num, by norm_num, le_rfl, ?_⟩
+        exact (third_case_attained hp0 hp1 hq0 hq1 hpq h1le h2le).symm
+      · intro d hd
+        rcases hd with ⟨u, v, hu0, hu1, hv0, hv1, huv, rfl⟩
+        exact indicator_cell_lower hu0 hu1 hv0 hv1 huv
+
+def productDistances (δ : ℝ) : Set ℝ :=
+  {d | ∃ p q u v : ℝ,
+    0 ≤ p ∧ p ≤ 1 ∧ 0 ≤ q ∧ q ≤ 1 ∧ p + δ ≤ q ∧
+      0 ≤ u ∧ u ≤ 1 ∧ 0 ≤ v ∧ v ≤ 1 ∧ v ≤ u ∧ d = tvBernoulli p q u v}
+
+theorem sqrt_one_sub_lt_one {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) :
+    Real.sqrt (1 - δ) < 1 := by
+  have hsq : Real.sqrt (1 - δ) ^ 2 < 1 ^ 2 := by
+    rw [Real.sq_sqrt (by linarith), one_pow]
+    linarith
+  have hlt := (sq_lt_sq).mp hsq
+  simpa [abs_of_nonneg (Real.sqrt_nonneg (1 - δ)),
+    abs_of_nonneg (show (0 : ℝ) ≤ 1 by norm_num)] using hlt
+
+theorem one_sub_sqrt_bounds {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) :
+    0 < 1 - Real.sqrt (1 - δ) ∧ 1 - Real.sqrt (1 - δ) ≤ 1 := by
+  have hlt := sqrt_one_sub_lt_one hδ0 hδ1
+  have hnn := Real.sqrt_nonneg (1 - δ)
+  constructor <;> linarith
+
+/-- `κ(δ)` is the least product-law distance from the margin to the closed null half-plane. -/
+theorem kappa_isLeast {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) :
+    IsLeast (productDistances δ) (kappa δ) := by
+  constructor
+  · by_cases h : δ ≤ (3 : ℝ) / 4
+    · have hbnd := one_sub_sqrt_bounds hδ0 hδ1
+      refine ⟨0, δ, 1 - Real.sqrt (1 - δ), 1 - Real.sqrt (1 - δ),
+        by norm_num, by norm_num, by linarith, hδ1, by linarith,
+        le_of_lt hbnd.1, hbnd.2, le_of_lt hbnd.1, hbnd.2, le_rfl,
+        (kappa_corner_low hδ0 h).symm⟩
+    · push_neg at h
+      refine ⟨0, δ, 1 / 2, 1 / 2, by norm_num, by norm_num, hδ0.le, hδ1, by linarith,
+        by norm_num, by norm_num, by norm_num, by norm_num, le_rfl, ?_⟩
+      exact (kappa_corner_high (le_of_lt h) hδ1).symm
+  · intro d hd
+    rcases hd with ⟨p, q, u, v, hp0, hp1, hq0, hq1, hmargin, hu0, hu1, hv0, hv1, huv, rfl⟩
+    exact tv_ge_kappa hδ0 hδ1 hp0 hp1 hq0 hq1 hmargin hu0 hu1 hv0 hv1 huv
+
+theorem tv_perturb_v {p q u v η : ℝ} (hu0 : 0 ≤ u) (hu1 : u ≤ 1) (hη : 0 ≤ η) :
+    tvBernoulli p q u (v - η) ≤ tvBernoulli p q u v + 4 * η := by
+  have h00 : |(1 - u) * (1 - (v - η)) - (1 - u) * (1 - v)| ≤ η := by
+    have : (1 - u) * (1 - (v - η)) - (1 - u) * (1 - v) = (1 - u) * η := by ring
+    rw [this, abs_mul, abs_of_nonneg hη]
+    have : |1 - u| ≤ 1 := by
+      rw [abs_le]
+      constructor <;> linarith
+    nlinarith [abs_nonneg (1 - u)]
+  have h01 : |(1 - u) * (v - η) - (1 - u) * v| ≤ η := by
+    have : (1 - u) * (v - η) - (1 - u) * v = -((1 - u) * η) := by ring
+    rw [this, abs_neg, abs_mul, abs_of_nonneg hη]
+    have : |1 - u| ≤ 1 := by rw [abs_le]; constructor <;> linarith
+    nlinarith [abs_nonneg (1 - u)]
+  have h10 : |u * (1 - (v - η)) - u * (1 - v)| ≤ η := by
+    have : u * (1 - (v - η)) - u * (1 - v) = u * η := by ring
+    rw [this, abs_mul, abs_of_nonneg hη, abs_of_nonneg hu0]
+    nlinarith
+  have h11 : |u * (v - η) - u * v| ≤ η := by
+    have : u * (v - η) - u * v = -(u * η) := by ring
+    rw [this, abs_neg, abs_mul, abs_of_nonneg hη, abs_of_nonneg hu0]
+    nlinarith
+  have hd00 : |((1 - p) * (1 - q) - (1 - u) * (1 - (v - η))) -
+      ((1 - p) * (1 - q) - (1 - u) * (1 - v))| ≤ η := by
+    have : ((1 - p) * (1 - q) - (1 - u) * (1 - (v - η))) -
+        ((1 - p) * (1 - q) - (1 - u) * (1 - v)) =
+        -((1 - u) * (1 - (v - η)) - (1 - u) * (1 - v)) := by ring
+    rw [this, abs_neg]
+    exact h00
+  have hd01 : |((1 - p) * q - (1 - u) * (v - η)) - ((1 - p) * q - (1 - u) * v)| ≤ η := by
+    have : ((1 - p) * q - (1 - u) * (v - η)) - ((1 - p) * q - (1 - u) * v) =
+        -((1 - u) * (v - η) - (1 - u) * v) := by ring
+    rw [this, abs_neg]
+    exact h01
+  have hd10 : |(p * (1 - q) - u * (1 - (v - η))) - (p * (1 - q) - u * (1 - v))| ≤ η := by
+    have : (p * (1 - q) - u * (1 - (v - η))) - (p * (1 - q) - u * (1 - v)) =
+        -(u * (1 - (v - η)) - u * (1 - v)) := by ring
+    rw [this, abs_neg]
+    exact h10
+  have hd11 : |(p * q - u * (v - η)) - (p * q - u * v)| ≤ η := by
+    have : (p * q - u * (v - η)) - (p * q - u * v) = -(u * (v - η) - u * v) := by ring
+    rw [this, abs_neg]
+    exact h11
+  have bump {x y : ℝ} (h : |x - y| ≤ η) : max x 0 ≤ max y 0 + η := by
+    have hsub : |max x 0 - max y 0| ≤ η := le_trans (abs_max0_sub x y) h
+    simpa [add_comm] using sub_le_iff_le_add.mp (abs_le.mp hsub).2
+  unfold tvBernoulli
+  have b00 := bump hd00
+  have b01 := bump hd01
+  have b10 := bump hd10
+  have b11 := bump hd11
+  linarith
+
+def strictDistances (δ : ℝ) : Set ℝ :=
+  {d | ∃ p q u v : ℝ,
+    0 ≤ p ∧ p ≤ 1 ∧ 0 ≤ q ∧ q ≤ 1 ∧ p + δ ≤ q ∧
+      0 ≤ u ∧ u ≤ 1 ∧ 0 ≤ v ∧ v ≤ 1 ∧ v < u ∧ d = tvBernoulli p q u v}
+
+/-- The infimum over the strict half-plane `{v < u}` equals `κ(δ)`.
+The value is not a minimum: the minimizing nulls of the closed problem have `u = v`. -/
+theorem kappa_strict_inf {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) :
+    sInf (strictDistances δ) = kappa δ := by
+  have hge : ∀ d ∈ strictDistances δ, kappa δ ≤ d := by
+    intro d hd
+    rcases hd with ⟨p, q, u, v, hp0, hp1, hq0, hq1, hmargin, hu0, hu1, hv0, hv1, huv, rfl⟩
+    exact tv_ge_kappa hδ0 hδ1 hp0 hp1 hq0 hq1 hmargin hu0 hu1 hv0 hv1 (le_of_lt huv)
+  have hne : (strictDistances δ).Nonempty := by
+    by_cases h : δ ≤ (3 : ℝ) / 4
+    · let v0 := 1 - Real.sqrt (1 - δ)
+      have hbnd := one_sub_sqrt_bounds hδ0 hδ1
+      have hv0 : 0 < v0 := hbnd.1
+      refine ⟨tvBernoulli 0 δ v0 (v0 / 2), 0, δ, v0, v0 / 2, by norm_num, by norm_num,
+        by linarith, hδ1, by linarith, le_of_lt hv0, hbnd.2, by linarith, by linarith,
+        by linarith, rfl⟩
+    · push_neg at h
+      refine ⟨tvBernoulli 0 δ (1 / 2) (1 / 4), 0, δ, 1 / 2, 1 / 4, by norm_num, by norm_num,
+        hδ0.le, hδ1, by linarith, by norm_num, by norm_num, by norm_num, by norm_num,
+        by norm_num, rfl⟩
+  refine csInf_eq_of_forall_ge_of_forall_gt_exists_lt hne hge ?_
+  intro w hw
+  by_cases h : δ ≤ (3 : ℝ) / 4
+  · let v0 := 1 - Real.sqrt (1 - δ)
+    have hv0 : 0 < v0 := (one_sub_sqrt_bounds hδ0 hδ1).1
+    have hbase : tvBernoulli 0 δ v0 v0 = kappa δ := kappa_corner_low hδ0 h
+    set η := min (v0 / 2) ((w - kappa δ) / 8)
+    have hηpos : 0 < η := by
+      have : 0 < w - kappa δ := by linarith
+      have : 0 < v0 / 2 := by linarith
+      exact lt_min (by linarith) (by linarith)
+    have hηle : η ≤ (w - kappa δ) / 8 := min_le_right _ _
+    have hηv : η ≤ v0 / 2 := min_le_left _ _
+    have hbnd := one_sub_sqrt_bounds hδ0 hδ1
+    have hlip := tv_perturb_v (p := 0) (q := δ) (u := v0) (v := v0) (η := η)
+      (le_of_lt hv0) hbnd.2 (le_of_lt hηpos)
+    have hclose : tvBernoulli 0 δ v0 (v0 - η) < w := by
+      have : tvBernoulli 0 δ v0 (v0 - η) ≤ kappa δ + 4 * η := by linarith [hbase]
+      have : 4 * η ≤ (w - kappa δ) / 2 := by linarith
+      linarith
+    have hvshift : v0 / 2 ≤ v0 - η := by
+      rw [← sub_half v0]
+      exact sub_le_sub_left hηv v0
+    have hvnonneg : 0 ≤ v0 - η := le_trans (le_of_lt (half_pos hv0)) hvshift
+    have hvlt : v0 - η < v0 := sub_lt_self v0 hηpos
+    refine ⟨tvBernoulli 0 δ v0 (v0 - η), ?_, hclose⟩
+    refine ⟨0, δ, v0, v0 - η, by norm_num, by norm_num, hδ0.le, hδ1, le_of_eq (zero_add δ),
+      le_of_lt hv0, hbnd.2, hvnonneg, le_trans (le_of_lt hvlt) hbnd.2, hvlt, rfl⟩
+  · push_neg at h
+    have hbase : tvBernoulli 0 δ (1 / 2) (1 / 2) = kappa δ :=
+      kappa_corner_high (le_of_lt h) hδ1
+    set η := min ((1 / 2 : ℝ) / 2) ((w - kappa δ) / 8)
+    have hηpos : 0 < η := by
+      have : 0 < w - kappa δ := by linarith
+      exact lt_min (by norm_num) (by linarith)
+    have hηle : η ≤ (w - kappa δ) / 8 := min_le_right _ _
+    have hlip := tv_perturb_v (p := 0) (q := δ) (u := 1 / 2) (v := 1 / 2) (η := η)
+      (by norm_num) (by norm_num) (le_of_lt hηpos)
+    have hclose : tvBernoulli 0 δ (1 / 2) (1 / 2 - η) < w := by
+      have : tvBernoulli 0 δ (1 / 2) (1 / 2 - η) ≤ kappa δ + 4 * η := by linarith [hbase]
+      linarith
+    refine ⟨tvBernoulli 0 δ (1 / 2) (1 / 2 - η), ?_, hclose⟩
+    refine ⟨0, δ, 1 / 2, 1 / 2 - η, by norm_num, by norm_num, hδ0.le, hδ1, by linarith,
+      by norm_num, by norm_num, ?_, ?_, by linarith, rfl⟩
+    · have : η ≤ (1 / 2) / 2 := min_le_left _ _
+      linarith
+    · have : η ≤ (1 / 2) / 2 := min_le_left _ _
+      linarith
 
 end
 
