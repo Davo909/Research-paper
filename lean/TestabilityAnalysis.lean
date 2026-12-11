@@ -8,6 +8,7 @@ import Mathlib.MeasureTheory.Constructions.Pi
 import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 import Mathlib.MeasureTheory.Measure.Continuity
 import Mathlib.Topology.Order.Compact
+import Mathlib.Analysis.SpecialFunctions.Sqrt
 
 /-!
 Applications of Sion's minimax theorem and the measure-theoretic arguments
@@ -675,5 +676,552 @@ theorem finite_sion_test (p : ι → ℝ) {Y : Set (ι → ℝ)}
     have hmax : gap p ψ μ ≤ gap p φ μ := hsaddle ψ hψ μ hμ
     have hlower : gap p φ μ ≤ gap p φ μ' := hsaddle φ hφ μ' hμ'
     linarith [hψeq]
+
+/-! ### The product-law constant κ(δ)
+
+The minimization in Theorem 10. `tvBernoulli` is total variation in the
+paper's convention: the sum of the positive cell differences. -/
+
+noncomputable section
+
+def tvBernoulli (p q u v : ℝ) : ℝ :=
+  max ((1 - p) * (1 - q) - (1 - u) * (1 - v)) 0 +
+  max ((1 - p) * q - (1 - u) * v) 0 +
+  max (p * (1 - q) - u * (1 - v)) 0 +
+  max (p * q - u * v) 0
+
+/-- `1 - √(1 - δ)` for `δ ≤ 3/4`, and `δ - 1/4` otherwise. -/
+def kappa (δ : ℝ) : ℝ :=
+  if δ ≤ (3 : ℝ) / 4 then 1 - Real.sqrt (1 - δ) else δ - 1 / 4
+
+theorem kappa_at_three_quarters :
+    kappa ((3 : ℝ) / 4) = 1 / 2 ∧ (3 : ℝ) / 4 - 1 / 4 = 1 / 2 := by
+  constructor
+  · unfold kappa
+    simp only [le_refl, ↓reduceIte]
+    have hsqrt : Real.sqrt (1 - (3 : ℝ) / 4) = 1 / 2 := by
+      have : (1 : ℝ) - 3 / 4 = (1 / 2) ^ 2 := by ring
+      rw [this, Real.sqrt_sq (by norm_num)]
+    linarith
+  · ring
+
+theorem cell_mass_lower {p q : ℝ} (hp : 0 ≤ p) (hq1 : q ≤ 1) :
+    q - p ≤ (1 - p) * q := by
+  nlinarith
+
+theorem margin_product_bound {p q δ : ℝ} (hp : 0 ≤ p) (hq : q ≤ 1) (hδ : p + δ ≤ q) :
+    δ ≤ (1 - p) * q := by
+  have : q - p ≤ (1 - p) * q := cell_mass_lower hp hq
+  linarith
+
+theorem null_cell_quarter {u v : ℝ} (hu0 : 0 ≤ u) (hu1 : u ≤ 1) (hv0 : 0 ≤ v)
+    (hv1 : v ≤ 1) (huv : v ≤ u) : (1 - u) * v ≤ 1 / 4 := by
+  have h1 : (1 - u) * v ≤ (1 - v) * v := by nlinarith
+  have h2 : (1 - v) * v ≤ 1 / 4 := by nlinarith [sq_nonneg (v - 1 / 2)]
+  linarith
+
+theorem mul_le_posPart {φ d : ℝ} (h0 : 0 ≤ φ) (h1 : φ ≤ 1) : φ * d ≤ max d 0 := by
+  by_cases hd : 0 ≤ d
+  · rw [max_eq_left hd]
+    nlinarith
+  · rw [max_eq_right (le_of_not_ge hd)]
+    nlinarith
+
+theorem expectation_le_tv {φ00 φ01 φ10 φ11 p q u v : ℝ}
+    (h00 : 0 ≤ φ00) (h00' : φ00 ≤ 1) (h01 : 0 ≤ φ01) (h01' : φ01 ≤ 1)
+    (h10 : 0 ≤ φ10) (h10' : φ10 ≤ 1) (h11 : 0 ≤ φ11) (h11' : φ11 ≤ 1) :
+    φ00 * ((1 - p) * (1 - q) - (1 - u) * (1 - v)) +
+        φ01 * ((1 - p) * q - (1 - u) * v) +
+        φ10 * (p * (1 - q) - u * (1 - v)) +
+        φ11 * (p * q - u * v) ≤
+      tvBernoulli p q u v := by
+  unfold tvBernoulli
+  have h00d := mul_le_posPart (d := (1 - p) * (1 - q) - (1 - u) * (1 - v)) h00 h00'
+  have h01d := mul_le_posPart (d := (1 - p) * q - (1 - u) * v) h01 h01'
+  have h10d := mul_le_posPart (d := p * (1 - q) - u * (1 - v)) h10 h10'
+  have h11d := mul_le_posPart (d := p * q - u * v) h11 h11'
+  linarith
+
+theorem cell10_square {p q : ℝ} (hpq : p ≤ q) (hq : q ≤ 1) :
+    (1 - q) ^ 2 ≤ (1 - p) * (1 - q) := by
+  nlinarith
+
+theorem sqrt_ge_of_sq {s t : ℝ} (hs : 0 ≤ s) (ht : 0 ≤ t) (h : t ^ 2 ≤ s ^ 2) : t ≤ s := by
+  have := sq_le_sq.mp h
+  simpa [abs_of_nonneg hs, abs_of_nonneg ht] using this
+
+theorem cell10_root {p q : ℝ} (hpq : p ≤ q) (hq : q ≤ 1) :
+    1 - q ≤ Real.sqrt ((1 - p) * (1 - q)) := by
+  have hnn : 0 ≤ (1 - p) * (1 - q) := by nlinarith
+  have h1q : 0 ≤ 1 - q := by linarith
+  have hs : 0 ≤ Real.sqrt ((1 - p) * (1 - q)) := Real.sqrt_nonneg _
+  apply sqrt_ge_of_sq hs h1q
+  rw [Real.sq_sqrt hnn]
+  exact cell10_square hpq hq
+
+theorem sqrt_am_gm {a b : ℝ} (ha : 0 ≤ a) (hb : 0 ≤ b) :
+    Real.sqrt (a * b) ≤ (a + b) / 2 := by
+  have hnn : 0 ≤ a * b := mul_nonneg ha hb
+  have hsum : 0 ≤ (a + b) / 2 := by nlinarith
+  apply sqrt_ge_of_sq hsum (Real.sqrt_nonneg _)
+  rw [Real.sq_sqrt hnn]
+  nlinarith [sq_nonneg (a - b)]
+
+theorem sq_difference (R : ℝ) :
+    ((1 - R ^ 2) ^ 2 + 1) - (R ^ 2 - 2 * R + 2) ^ 2
+      = 2 * (R - 1) ^ 2 * (2 * R - 1) := by ring
+
+theorem quad_chord (δ p p1 p2 : ℝ) :
+    (p2 - p1) * ((1 - p) * (p + δ)) - (p2 - p) * ((1 - p1) * (p1 + δ)) -
+        (p - p1) * ((1 - p2) * (p2 + δ))
+      = (p - p1) * (p2 - p) * (p2 - p1) := by ring
+
+theorem quad_min_endpoint {δ p p1 p2 : ℝ} (h1 : p1 ≤ p) (h2 : p ≤ p2) :
+    min ((1 - p1) * (p1 + δ)) ((1 - p2) * (p2 + δ)) ≤ (1 - p) * (p + δ) := by
+  set f : ℝ → ℝ := fun t => (1 - t) * (t + δ)
+  have hchord : (p2 - p1) * f p = (p2 - p) * f p1 + (p - p1) * f p2 +
+      (p - p1) * (p2 - p) * (p2 - p1) := by
+    have := quad_chord δ p p1 p2
+    linarith
+  by_cases hlt : p1 < p2
+  · have hc : 0 < p2 - p1 := sub_pos.mpr hlt
+    have hextra : 0 ≤ (p - p1) * (p2 - p) * (p2 - p1) := by
+      have ha : 0 ≤ p - p1 := sub_nonneg.mpr h1
+      have hb : 0 ≤ p2 - p := sub_nonneg.mpr h2
+      have hc0 : 0 ≤ p2 - p1 := le_of_lt hc
+      exact mul_nonneg (mul_nonneg ha hb) hc0
+    have hmin1 : min (f p1) (f p2) ≤ f p1 := min_le_left _ _
+    have hmin2 : min (f p1) (f p2) ≤ f p2 := min_le_right _ _
+    have hmul : (p2 - p1) * min (f p1) (f p2) ≤ (p2 - p1) * f p := by
+      nlinarith [hchord, hextra, hmin1, hmin2]
+    exact le_of_mul_le_mul_left hmul hc
+  · have heq : p1 = p2 := le_antisymm (le_trans h1 h2) (not_lt.mp hlt)
+    have hp : p = p1 := le_antisymm (heq ▸ h2) h1
+    simp [f, hp, heq, min_eq_left le_rfl]
+
+theorem margin_h_bound {δ a : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ ≤ 1) (ha0 : δ ≤ a) (ha1 : a ≤ 1) :
+    1 - Real.sqrt (1 - δ) ≤ a - Real.sqrt (a * (a - δ)) := by
+  set S := Real.sqrt (1 - δ)
+  have hSsq : S ^ 2 = 1 - δ := Real.sq_sqrt (by linarith)
+  have hS0 : 0 ≤ S := Real.sqrt_nonneg _
+  have ht0 : 0 ≤ a - 1 + S := by
+    have hbase : (1 - a) ^ 2 ≤ 1 - δ := by nlinarith
+    have : 1 - a ≤ S := sqrt_ge_of_sq hS0 (by linarith) (by
+      rw [hSsq]
+      nlinarith)
+    linarith
+  set t := a - 1 + S
+  have hdiff : a * (a - δ) ≤ t ^ 2 := by
+    have : t ^ 2 - a * (a - δ) = (1 - a) * (1 - S) ^ 2 := by
+      simp only [t]
+      nlinarith [hSsq]
+    nlinarith [sq_nonneg (1 - S)]
+  have harg : 0 ≤ a * (a - δ) := by nlinarith
+  have hsqrt : Real.sqrt (a * (a - δ)) ≤ t := by
+    have : Real.sqrt (a * (a - δ)) ≤ Real.sqrt (t ^ 2) := Real.sqrt_le_sqrt hdiff
+    rwa [Real.sqrt_sq ht0] at this
+  linarith
+
+theorem first_case_empty {p q δ : ℝ} (hp : 0 ≤ p) (hq : q ≤ 1) (hδ : (3 : ℝ) / 4 < δ)
+    (hmargin : p + δ ≤ q) : (1 - p) * (1 - q) < 1 / 4 := by
+  have : (1 - p) * (1 - q) ≤ 1 - δ := by nlinarith
+  linarith
+
+theorem second_case_empty {p q δ : ℝ} (hp : 0 ≤ p) (hq : q ≤ 1) (hδ : (3 : ℝ) / 4 < δ)
+    (hmargin : p + δ ≤ q) : p * q < 1 / 4 := by
+  have hp' : p ≤ 1 - δ := by linarith
+  have : p * q ≤ 1 - δ := by nlinarith
+  linarith
+
+theorem endpoint_root (δ : ℝ) :
+    let a := (δ + Real.sqrt (δ ^ 2 + 1)) / 2
+    a * (a - δ) = 1 / 4 := by
+  intro a
+  have hs : 0 ≤ δ ^ 2 + 1 := by nlinarith
+  have hsq : Real.sqrt (δ ^ 2 + 1) ^ 2 = δ ^ 2 + 1 := Real.sq_sqrt hs
+  simp only [a]
+  nlinarith [hsq]
+
+theorem endpoint_ge_kappa {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ ≤ (3 : ℝ) / 4) :
+    1 - Real.sqrt (1 - δ) ≤
+      (δ + Real.sqrt (δ ^ 2 + 1)) / 2 - 1 / 2 := by
+  set R := Real.sqrt (1 - δ)
+  have hRsq : R ^ 2 = 1 - δ := Real.sq_sqrt (by linarith)
+  have hR0 : 0 ≤ R := Real.sqrt_nonneg _
+  have hRhalf : 1 / 2 ≤ R := by
+    have hle : (1 / 2) ^ 2 ≤ 1 - δ := by nlinarith
+    have : 1 / 2 ≤ Real.sqrt (1 - δ) := sqrt_ge_of_sq (Real.sqrt_nonneg _) (by norm_num) (by
+      rw [Real.sq_sqrt (by linarith)]
+      nlinarith)
+    simpa [R] using this
+  have hpos : 0 ≤ R ^ 2 - 2 * R + 2 := by nlinarith [sq_nonneg (R - 1)]
+  have hsqdiff : 0 ≤ Real.sqrt (δ ^ 2 + 1) ^ 2 - (R ^ 2 - 2 * R + 2) ^ 2 := by
+    have hsqrt : Real.sqrt (δ ^ 2 + 1) ^ 2 = (1 - R ^ 2) ^ 2 + 1 := by
+      rw [Real.sq_sqrt (by nlinarith)]
+      nlinarith [hRsq]
+    rw [hsqrt]
+    have := sq_difference R
+    nlinarith [sq_nonneg (R - 1), hRhalf]
+  have hlin : 0 ≤ R ^ 2 - 2 * R + 2 := hpos
+  have hsqrtpos : 0 ≤ Real.sqrt (δ ^ 2 + 1) := Real.sqrt_nonneg _
+  have hcmp : R ^ 2 - 2 * R + 2 ≤ Real.sqrt (δ ^ 2 + 1) :=
+    sqrt_ge_of_sq hsqrtpos hlin (by nlinarith [hsqdiff])
+  have heq : 3 - 2 * R - δ = R ^ 2 - 2 * R + 2 := by nlinarith [hRsq]
+  linarith [hcmp, heq]
+
+theorem tv_reflect (p q u v : ℝ) :
+    tvBernoulli (1 - q) (1 - p) (1 - v) (1 - u) = tvBernoulli p q u v := by
+  unfold tvBernoulli
+  have h00 : (1 - (1 - q)) * (1 - (1 - p)) - (1 - (1 - v)) * (1 - (1 - u)) =
+      p * q - u * v := by ring
+  have h01 : (1 - (1 - q)) * (1 - p) - (1 - (1 - v)) * (1 - u) =
+      (1 - p) * q - (1 - u) * v := by ring
+  have h10 : (1 - q) * (1 - (1 - p)) - (1 - v) * (1 - (1 - u)) =
+      p * (1 - q) - u * (1 - v) := by ring
+  have h11 : (1 - q) * (1 - p) - (1 - v) * (1 - u) =
+      (1 - p) * (1 - q) - (1 - u) * (1 - v) := by ring
+  rw [h00, h01, h10, h11]
+  ac_rfl
+
+/-- The agreeing-cell case `(1-p)(1-q) ≥ 1/4` of the product-law bound. -/
+theorem tv_ge_kappa_of_agreeing {δ p q u v : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1)
+    (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (hq0 : 0 ≤ q) (hq1 : q ≤ 1) (hmargin : p + δ ≤ q)
+    (hu0 : 0 ≤ u) (hu1 : u ≤ 1) (hv0 : 0 ≤ v) (hv1 : v ≤ 1) (huv : v ≤ u)
+    (_hagree : 1 / 4 ≤ (1 - p) * (1 - q)) :
+    1 - Real.sqrt (1 - δ) ≤ tvBernoulli p q u v := by
+  set s := Real.sqrt ((1 - p) * (1 - q))
+  have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+  have hs12 : 1 / 2 ≤ s := by
+    have : (1 / 2) ^ 2 ≤ (1 - p) * (1 - q) := by nlinarith
+    exact sqrt_ge_of_sq hs0 (by norm_num) (by
+      rw [Real.sq_sqrt (by nlinarith : 0 ≤ (1 - p) * (1 - q))]
+      nlinarith)
+  have hs1 : s ≤ 1 := by
+    have : (1 - p) * (1 - q) ≤ 1 := by nlinarith
+    have : s ≤ Real.sqrt 1 := Real.sqrt_le_sqrt this
+    simpa using this
+  set c := 1 - 1 / (2 * s)
+  have hc0 : 0 ≤ c := by
+    have : 1 / (2 * s) ≤ 1 := by
+      have hspos : 0 < s := by linarith
+      rw [div_le_one (by positivity : (0 : ℝ) < 2 * s)]
+      linarith
+    linarith
+  have hc1 : c ≤ 1 := by
+    have : 0 ≤ 1 / (2 * s) := by positivity
+    linarith
+  have hquad : ∀ x : ℝ, 0 ≤ x → x ≤ 1 → x - (1 - c) * x ^ 2 ≤ s / 2 := by
+    intro x hx0 hx1
+    have hb : 1 - c = 1 / (2 * s) := by simp [c]
+    have hmax : x - (1 / (2 * s)) * x ^ 2 ≤ s / 2 := by
+      have hspos : 0 < s := by linarith
+      have : s / 2 - (x - (1 / (2 * s)) * x ^ 2) =
+          (1 / (2 * s)) * (x - s) ^ 2 := by field_simp; ring
+      nlinarith [sq_nonneg (x - s)]
+    simpa [hb] using hmax
+  have hy : v ≤ 1 - (1 - u) := by linarith
+  have hEQ : (1 - u) * (c + (1 - c) * v) ≤ s / 2 := by
+    have hvx : v ≤ u := by linarith
+    have hcmp : c + (1 - c) * v ≤ c + (1 - c) * u := by
+      nlinarith [hvx, hc1]
+    have hmul : (1 - u) * (c + (1 - c) * v) ≤ (1 - u) * (c + (1 - c) * u) :=
+      mul_le_mul_of_nonneg_left hcmp (by linarith [hu1])
+    have hid : (1 - u) * (c + (1 - c) * u) = (1 - u) - (1 - c) * (1 - u) ^ 2 := by
+      ring
+    have := hquad (1 - u) (by linarith) (by linarith)
+    linarith
+  have hEP : (1 - p) * (1 - q) * c + (1 - p) * q = (1 - p) - s / 2 := by
+    have hs2 : s ^ 2 = (1 - p) * (1 - q) := Real.sq_sqrt (by nlinarith)
+    have hspos : s ≠ 0 := by linarith
+    have hcancel : s ^ 2 * (1 / (2 * s)) = s / 2 := by
+      field_simp [hspos]
+    calc
+      (1 - p) * (1 - q) * c + (1 - p) * q
+          = s ^ 2 * (1 - 1 / (2 * s)) + (1 - p) * q := by rw [hs2]
+      _ = s ^ 2 - s ^ 2 * (1 / (2 * s)) + (1 - p) * q := by ring
+      _ = s ^ 2 - s / 2 + (1 - p) * q := by rw [hcancel]
+      _ = (1 - p) * (1 - q) - s / 2 + (1 - p) * q := by rw [hs2]
+      _ = (1 - p) - s / 2 := by ring
+  have hgap : (1 - p) - s ≤
+      (1 - p) * (1 - q) * c + (1 - p) * q -
+        ((1 - u) * (1 - v) * c + (1 - u) * v) := by
+    have hnullform : (1 - u) * (1 - v) * c + (1 - u) * v =
+        (1 - u) * (c + (1 - c) * v) := by ring
+    linarith [hEP, hEQ, hnullform]
+  have htest : (1 - p) * (1 - q) * c + (1 - p) * q -
+      ((1 - u) * (1 - v) * c + (1 - u) * v) ≤ tvBernoulli p q u v := by
+    have := expectation_le_tv (φ00 := c) (φ01 := 1) (φ10 := 0) (φ11 := 0)
+      (p := p) (q := q) (u := u) (v := v) hc0 hc1
+      (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+      (by norm_num) (by norm_num)
+    have hrewrite :
+        c * ((1 - p) * (1 - q) - (1 - u) * (1 - v)) +
+            1 * ((1 - p) * q - (1 - u) * v) +
+            0 * (p * (1 - q) - u * (1 - v)) +
+            0 * (p * q - u * v)
+          = (1 - p) * (1 - q) * c + (1 - p) * q -
+            ((1 - u) * (1 - v) * c + (1 - u) * v) := by ring
+    linarith [this, hrewrite]
+  have ha : δ ≤ 1 - p := by linarith
+  have ha1 : 1 - p ≤ 1 := by linarith
+  have hprod : (1 - p) * (1 - q) ≤ (1 - p) * ((1 - p) - δ) := by nlinarith
+  have hs_le : s ≤ Real.sqrt ((1 - p) * ((1 - p) - δ)) := Real.sqrt_le_sqrt hprod
+  have hh := margin_h_bound (δ := δ) (a := 1 - p) (by linarith) hδ1 ha ha1
+  have hdist : (1 - p) - s ≤ tvBernoulli p q u v := by
+    linarith [hgap, htest]
+  have hroot : 1 - Real.sqrt (1 - δ) ≤ (1 - p) - s := by
+    linarith [hh, hs_le]
+  linarith [hdist, hroot]
+
+theorem tv_ge_kappa {δ p q u v : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) (hp0 : 0 ≤ p)
+    (hp1 : p ≤ 1) (hq0 : 0 ≤ q) (hq1 : q ≤ 1) (hmargin : p + δ ≤ q) (hu0 : 0 ≤ u)
+    (hu1 : u ≤ 1) (hv0 : 0 ≤ v) (hv1 : v ≤ 1) (huv : v ≤ u) :
+    kappa δ ≤ tvBernoulli p q u v := by
+  have hmass : δ ≤ (1 - p) * q := margin_product_bound hp0 hq1 hmargin
+  have hnull : (1 - u) * v ≤ 1 / 4 := null_cell_quarter hu0 hu1 hv0 hv1 huv
+  have hind : (1 - p) * q - 1 / 4 ≤ tvBernoulli p q u v := by
+    have := expectation_le_tv (φ00 := 0) (φ01 := 1) (φ10 := 0) (φ11 := 0)
+      (p := p) (q := q) (u := u) (v := v)
+      (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+      (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    simp only [zero_mul, one_mul, add_zero, zero_add] at this
+    linarith
+  by_cases hbig : (3 : ℝ) / 4 ≤ δ
+  · have hkappa : kappa δ ≤ δ - 1 / 4 := by
+      unfold kappa
+      split_ifs with hle
+      · have hδ : δ = 3 / 4 := le_antisymm hle hbig
+        rw [hδ]
+        have hsqrt : Real.sqrt (1 - 3 / 4) = 1 / 2 := by
+          have : (1 : ℝ) - 3 / 4 = (1 / 2) ^ 2 := by ring
+          rw [this, Real.sqrt_sq (by norm_num)]
+        linarith
+      · exact le_rfl
+    linarith
+  · push_neg at hbig
+    have hkappa : kappa δ = 1 - Real.sqrt (1 - δ) := by
+      unfold kappa
+      rw [if_pos hbig.le]
+    rw [hkappa]
+    by_cases h1 : 1 / 4 ≤ (1 - p) * (1 - q)
+    · exact tv_ge_kappa_of_agreeing hδ0 hδ1 hp0 hp1 hq0 hq1 hmargin hu0 hu1 hv0 hv1
+        huv h1
+    · by_cases h2 : 1 / 4 ≤ p * q
+      · have hrev : 1 - Real.sqrt (1 - δ) ≤
+            tvBernoulli (1 - q) (1 - p) (1 - v) (1 - u) :=
+          tv_ge_kappa_of_agreeing hδ0 hδ1
+            (show 0 ≤ 1 - q by linarith) (show 1 - q ≤ 1 by linarith)
+            (show 0 ≤ 1 - p by linarith) (show 1 - p ≤ 1 by linarith)
+            (show 1 - q + δ ≤ 1 - p by linarith)
+            (show 0 ≤ 1 - v by linarith) (show 1 - v ≤ 1 by linarith)
+            (show 0 ≤ 1 - u by linarith) (show 1 - u ≤ 1 by linarith)
+            (show 1 - u ≤ 1 - v by linarith)
+            (show 1 / 4 ≤ (1 - (1 - q)) * (1 - (1 - p)) by
+              have : (1 - (1 - q)) * (1 - (1 - p)) = p * q := by ring
+              linarith)
+        linarith [hrev, tv_reflect p q u v]
+      · have hthird : 1 - Real.sqrt (1 - δ) ≤ (1 - p) * q - 1 / 4 := by
+          set a0 := (δ + Real.sqrt (δ ^ 2 + 1)) / 2
+          have ha0prod : a0 * (a0 - δ) = 1 / 4 := endpoint_root δ
+          have ha0ge : 1 / 2 ≤ a0 := by
+            have : 1 ≤ Real.sqrt (δ ^ 2 + 1) := by
+              have : (1 : ℝ) ^ 2 ≤ δ ^ 2 + 1 := by nlinarith
+              exact sqrt_ge_of_sq (Real.sqrt_nonneg _) (by norm_num) (by
+                rw [Real.sq_sqrt (by nlinarith)]
+                nlinarith)
+            simp only [a0]
+            linarith [hδ0]
+          have hleft : 1 - Real.sqrt (1 - δ) ≤ a0 - 1 / 2 := by
+            have := endpoint_ge_kappa (δ := δ) (by linarith) hbig.le
+            simpa [a0] using this
+          have ha : 0 < 1 - p := by
+            have : p < 1 := by
+              by_contra h
+              push_neg at h
+              have : p = 1 := le_antisymm hp1 h
+              linarith
+            linarith
+          by_cases hpleft : a0 ≤ 1 - p
+          · have hqmin : 1 - (1 / 4) / (1 - p) ≤ q := by
+              have hle : (1 - p) * (1 - q) ≤ 1 / 4 := by linarith
+              have : 1 - q ≤ (1 / 4) / (1 - p) :=
+                (le_div_iff₀ ha).mpr (by nlinarith [hle])
+              linarith
+            have hgap : a0 - 1 / 2 ≤ (1 - p) - 1 / 2 := by linarith
+            have hcell : (1 - p) - 1 / 2 ≤ (1 - p) * q - 1 / 4 := by
+              have hid : (1 - p) * (1 - (1 / 4) / (1 - p)) = (1 - p) - 1 / 4 := by
+                field_simp [ha.ne']
+              nlinarith [hqmin, ha, hid]
+            linarith
+          · push_neg at hpleft
+            have hpge : 1 - a0 ≤ p := by linarith
+            set pr := (-δ + Real.sqrt (δ ^ 2 + 1)) / 2
+            have hprprod : pr * (pr + δ) = 1 / 4 := by
+              have hs : Real.sqrt (δ ^ 2 + 1) ^ 2 = δ ^ 2 + 1 := Real.sq_sqrt (by nlinarith)
+              simp only [pr]
+              field_simp
+              nlinarith [hs]
+            have hprge : p ≤ pr := by
+              by_contra hgt
+              have hlt : pr < p := lt_of_not_ge hgt
+              have hdiff : p * (p + δ) - pr * (pr + δ) = (p - pr) * (p + pr + δ) := by ring
+              have hpr0 : 0 ≤ pr := by
+                simp only [pr]
+                have hsqrt : δ ≤ Real.sqrt (δ ^ 2 + 1) := by
+                  exact sqrt_ge_of_sq (Real.sqrt_nonneg _) (by linarith) (by
+                    rw [Real.sq_sqrt (by nlinarith)]
+                    nlinarith)
+                linarith
+              have hposdiff : 0 < p * (p + δ) - pr * (pr + δ) := by
+                have : 0 < (p - pr) * (p + pr + δ) :=
+                  mul_pos (sub_pos.mpr hlt) (by linarith [hp0, hδ0, hpr0])
+                linarith [hdiff]
+              have hpδ : p * (p + δ) ≤ p * q := by nlinarith [hmargin, hp0]
+              have hltq : p * q < 1 / 4 := lt_of_not_ge h2
+              linarith [hprprod]
+            have hf : min ((1 - (1 - a0)) * ((1 - a0) + δ)) ((1 - pr) * (pr + δ)) ≤
+                (1 - p) * (p + δ) := quad_min_endpoint hpge hprge
+            set A := (1 - (1 - a0)) * ((1 - a0) + δ)
+            set B := (1 - pr) * (pr + δ)
+            have hleftv : A - 1 / 4 = a0 - 1 / 2 := by
+              calc A - 1 / 4
+                  = a0 * (1 - (a0 - δ)) - a0 * (a0 - δ) := by
+                    rw [ha0prod]; ring
+                _ = a0 - 2 * (a0 * (a0 - δ)) := by ring
+                _ = a0 - 2 * (1 / 4) := by rw [ha0prod]
+                _ = a0 - 1 / 2 := by ring
+            have hrightv : B - 1 / 4 = (pr + δ) - 1 / 2 := by
+              calc B - 1 / 4
+                  = (1 - pr) * (pr + δ) - pr * (pr + δ) := by rw [hprprod]
+                _ = (pr + δ) - 2 * (pr * (pr + δ)) := by ring
+                _ = (pr + δ) - 2 * (1 / 4) := by rw [hprprod]
+                _ = (pr + δ) - 1 / 2 := by ring
+            have hshift : min A B - 1 / 4 = min (A - 1 / 4) (B - 1 / 4) := by
+              have h := min_add_add_right (A - 1 / 4) (B - 1 / 4) (1 / 4)
+              have hA : A - 1 / 4 + 1 / 4 = A := by ring
+              have hB : B - 1 / 4 + 1 / 4 = B := by ring
+              rw [hA, hB] at h
+              rw [h]
+              ring
+            have ha0le : a0 ≤ 1 := by
+              have hsqrt : Real.sqrt (δ ^ 2 + 1) ≤ 2 - δ := by
+                have hpoly : (2 - δ) ^ 2 - (δ ^ 2 + 1) = 3 - 4 * δ := by ring
+                have hnn : δ ^ 2 + 1 ≤ (2 - δ) ^ 2 := by linarith [hbig.le, hpoly]
+                exact sqrt_ge_of_sq (by linarith) (Real.sqrt_nonneg _) (by
+                  rw [Real.sq_sqrt (add_nonneg (sq_nonneg δ) zero_le_one)]
+                  exact hnn)
+              simp only [a0]
+              linarith
+            have hprδ : pr + δ = a0 := by
+              simp only [pr, a0]
+              ring
+            have hrightkappa : 1 - Real.sqrt (1 - δ) ≤ (pr + δ) - 1 / 2 := by
+              have hs : Real.sqrt (pr * (pr + δ)) = 1 / 2 := by
+                rw [hprprod]
+                have : (1 / 4 : ℝ) = (1 / 2) ^ 2 := by ring
+                rw [this, Real.sqrt_sq (by norm_num)]
+              have hδle : δ ≤ pr + δ := by
+                rw [hprδ]
+                simp only [a0]
+                have : δ ≤ Real.sqrt (δ ^ 2 + 1) :=
+                  sqrt_ge_of_sq (Real.sqrt_nonneg _) (le_of_lt hδ0) (by
+                    rw [Real.sq_sqrt (add_nonneg (sq_nonneg δ) zero_le_one)]
+                    exact le_add_of_nonneg_right zero_le_one)
+                linarith
+              have hbound := margin_h_bound (δ := δ) (a := pr + δ) (le_of_lt hδ0) hδ1
+                hδle (by linarith [hprδ, ha0le])
+              linarith [hs, hbound]
+            have hcell : 1 - Real.sqrt (1 - δ) ≤ (1 - p) * (p + δ) - 1 / 4 := by
+              have hAB : min A B ≤ (1 - p) * (p + δ) := hf
+              have hmin : min (a0 - 1 / 2) ((pr + δ) - 1 / 2) ≤
+                  (1 - p) * (p + δ) - 1 / 4 := by
+                rw [← hleftv, ← hrightv, ← hshift]
+                linarith
+              exact le_trans (le_min (by linarith [hleft]) hrightkappa) hmin
+            have hstep : (1 - p) * (p + δ) ≤ (1 - p) * q :=
+              mul_le_mul_of_nonneg_left hmargin (by linarith)
+            linarith [hcell, hstep]
+        linarith [hind, hthird]
+
+theorem kappa_corner_low {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ (3 : ℝ) / 4) :
+    tvBernoulli 0 δ (1 - Real.sqrt (1 - δ)) (1 - Real.sqrt (1 - δ)) = kappa δ := by
+  set s := Real.sqrt (1 - δ)
+  have hs : s ^ 2 = 1 - δ := Real.sq_sqrt (by linarith)
+  have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+  have hs1 : s ≤ 1 := by
+    have : s ≤ Real.sqrt 1 := by
+      simp only [s]
+      exact Real.sqrt_le_sqrt (by linarith)
+    rwa [Real.sqrt_one] at this
+  have hkappa : kappa δ = 1 - s := by
+    unfold kappa
+    rw [if_pos hδ1]
+  rw [hkappa]
+  unfold tvBernoulli
+  have h00 : (1 - (0 : ℝ)) * (1 - δ) - (1 - (1 - s)) * (1 - (1 - s)) = 0 := by
+    calc
+      (1 - (0 : ℝ)) * (1 - δ) - (1 - (1 - s)) * (1 - (1 - s)) = (1 - δ) - s ^ 2 := by ring
+      _ = 0 := by rw [hs]; ring
+  have h01 : (1 - (0 : ℝ)) * δ - (1 - (1 - s)) * (1 - s) = 1 - s := by
+    calc
+      (1 - (0 : ℝ)) * δ - (1 - (1 - s)) * (1 - s) = δ - s + s ^ 2 := by ring
+      _ = 1 - s := by rw [hs]; ring
+  have h10 : (0 : ℝ) * (1 - δ) - (1 - s) * (1 - (1 - s)) = -((1 - s) * s) := by ring
+  have h11 : (0 : ℝ) * δ - (1 - s) * (1 - s) = -((1 - s) ^ 2) := by ring
+  have h00le : (1 - (0 : ℝ)) * (1 - δ) - (1 - (1 - s)) * (1 - (1 - s)) ≤ 0 := by linarith
+  have h01ge : 0 ≤ (1 - (0 : ℝ)) * δ - (1 - (1 - s)) * (1 - s) := by linarith [h01, hs1]
+  have h10le : (0 : ℝ) * (1 - δ) - (1 - s) * (1 - (1 - s)) ≤ 0 := by
+    rw [h10]
+    exact neg_nonpos.mpr (mul_nonneg (by linarith [hs1]) hs0)
+  have h11le : (0 : ℝ) * δ - (1 - s) * (1 - s) ≤ 0 := by
+    rw [h11]
+    exact neg_nonpos.mpr (sq_nonneg (1 - s))
+  rw [max_eq_right h00le, max_eq_left h01ge, max_eq_right h10le, max_eq_right h11le, h01]
+  ring
+
+theorem kappa_corner_high {δ : ℝ} (hδ0 : (3 : ℝ) / 4 ≤ δ) (hδ1 : δ ≤ 1) :
+    tvBernoulli 0 δ (1 / 2) (1 / 2) = kappa δ := by
+  have hkappa : kappa δ = δ - 1 / 4 := by
+    unfold kappa
+    split_ifs with hle
+    · have hδ : δ = 3 / 4 := le_antisymm hle hδ0
+      rw [hδ]
+      have : Real.sqrt (1 - 3 / 4) = 1 / 2 := by
+        have : (1 : ℝ) - 3 / 4 = (1 / 2) ^ 2 := by ring
+        rw [this, Real.sqrt_sq (by norm_num)]
+      linarith
+    · rfl
+  rw [hkappa]
+  unfold tvBernoulli
+  have h00 : (1 - (0 : ℝ)) * (1 - δ) - (1 - 1 / 2) * (1 - 1 / 2) = 3 / 4 - δ := by ring
+  have h01 : (1 - (0 : ℝ)) * δ - (1 - 1 / 2) * (1 / 2) = δ - 1 / 4 := by ring
+  have h10 : (0 : ℝ) * (1 - δ) - (1 / 2) * (1 - 1 / 2) = -(1 / 4) := by ring
+  have h11 : (0 : ℝ) * δ - (1 / 2) * (1 / 2) = -(1 / 4) := by ring
+  rw [max_eq_right (show (1 - (0 : ℝ)) * (1 - δ) - (1 - 1 / 2) * (1 - 1 / 2) ≤ 0 by linarith),
+    max_eq_left (show 0 ≤ (1 - (0 : ℝ)) * δ - (1 - 1 / 2) * (1 / 2) by linarith),
+    max_eq_right (show (0 : ℝ) * (1 - δ) - (1 / 2) * (1 - 1 / 2) ≤ 0 by norm_num),
+    max_eq_right (show (0 : ℝ) * δ - (1 / 2) * (1 / 2) ≤ 0 by norm_num), h01]
+  ring
+
+theorem kappa_corner_low_reflect {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ (3 : ℝ) / 4) :
+    tvBernoulli (1 - δ) 1 (Real.sqrt (1 - δ)) (Real.sqrt (1 - δ)) = kappa δ := by
+  have h := kappa_corner_low hδ0 hδ1
+  have hsame := tv_reflect 0 δ (1 - Real.sqrt (1 - δ)) (1 - Real.sqrt (1 - δ))
+  calc
+    tvBernoulli (1 - δ) 1 (Real.sqrt (1 - δ)) (Real.sqrt (1 - δ))
+        = tvBernoulli (1 - δ) (1 - 0) (1 - (1 - Real.sqrt (1 - δ)))
+            (1 - (1 - Real.sqrt (1 - δ))) := by
+          congr <;> ring
+    _ = kappa δ := by linarith [hsame, h]
+
+theorem kappa_corner_high_reflect {δ : ℝ} (hδ0 : (3 : ℝ) / 4 ≤ δ) (hδ1 : δ ≤ 1) :
+    tvBernoulli (1 - δ) 1 (1 / 2) (1 / 2) = kappa δ := by
+  have h := kappa_corner_high hδ0 hδ1
+  have hsame := tv_reflect 0 δ (1 / 2) (1 / 2)
+  have h1 : (1 : ℝ) - 0 = 1 := by ring
+  rw [h1] at hsame
+  linarith
+
+end
 
 end Testability
