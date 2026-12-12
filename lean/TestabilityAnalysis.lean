@@ -22,6 +22,8 @@ import Mathlib.Topology.UniformSpace.Cauchy
 import Mathlib.MeasureTheory.Measure.Sum
 import Mathlib.MeasureTheory.Measure.WithDensity
 import Mathlib.MeasureTheory.Integral.IntegrableOn
+import Mathlib.MeasureTheory.Integral.Pi
+import Mathlib.Probability.Moments.Variance
 
 /-!
 Applications of Sion's minimax theorem and the measure-theoretic arguments
@@ -2902,6 +2904,415 @@ theorem two_point_midpoint_measure {ε : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1
     hcell ε (1 / 2) hε0 hε1 (by norm_num) (by norm_num),
     ← ENNReal.ofReal_mul hhalf0, ← ENNReal.ofReal_mul hhalf0, ← ENNReal.ofReal_add
       (mul_nonneg hhalf0 hmass0) (mul_nonneg hhalf0 hmass1), hsum]
+
+end
+
+/-! ### The n-fold threshold gap -/
+
+noncomputable section
+
+open ProbabilityTheory
+
+/-- The hull distance `max(δ / 2, δ - 1 / 4)` between the single-observation classes. -/
+def eta (δ : ℝ) : ℝ := max (δ / 2) (δ - 1 / 4)
+
+theorem eta_le_three_quarters {δ : ℝ} (hδ : δ ≤ 1) : eta δ ≤ (3 : ℝ) / 4 := by
+  unfold eta
+  exact max_le (by linarith) (by linarith)
+
+theorem eta_lt_one {δ : ℝ} (hδ : δ ≤ 1) : eta δ < 1 :=
+  lt_of_le_of_lt (eta_le_three_quarters hδ) (by norm_num)
+
+/-- The average of `n` copies of `X`. -/
+def sampleAverage {Ω : Type*} {n : ℕ} (X : Ω → ℝ) (ω : Fin n → Ω) : ℝ :=
+  (∑ i, X (ω i)) / (n : ℝ)
+
+theorem unitInterval_variance_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    [IsProbabilityMeasure μ] {X : Ω → ℝ} (hX : AEMeasurable X μ)
+    (hbound : ∀ᵐ ω ∂μ, X ω ∈ Set.Icc (0 : ℝ) 1) :
+    variance X μ ≤ 1 / 4 := by
+  have hnorm : ∀ᵐ ω ∂μ, ‖X ω‖ ≤ 1 := hbound.mono fun ω h => by
+    rw [Real.norm_eq_abs, abs_le]
+    exact ⟨by linarith [h.1], by linarith [h.2]⟩
+  have hLp : MemLp X 2 μ :=
+    MemLp.of_bound (p := 2) hX.aestronglyMeasurable 1 hnorm
+  have hint : Integrable X μ :=
+    (integrable_const (1 : ℝ)).mono' hX.aestronglyMeasurable
+      (hnorm.mono fun ω h => by simpa using h)
+  have hvar := variance_le_sub_mul_sub (a := (0 : ℝ)) (b := 1) hbound hX
+  have hmean0 : 0 ≤ μ[X] := integral_nonneg_of_ae (hbound.mono fun ω h => h.1)
+  have hmean1 : μ[X] ≤ 1 := by
+    have hle : X ≤ᵐ[μ] fun _ => (1 : ℝ) := hbound.mono fun ω h => h.2
+    have hint1 : Integrable (fun _ : Ω => (1 : ℝ)) μ := integrable_const 1
+    have := integral_mono_ae hint hint1 hle
+    simpa [integral_const, measureReal_def, IsProbabilityMeasure.measure_univ] using this
+  have hquad : (1 - μ[X]) * μ[X] ≤ 1 / 4 := by
+    nlinarith [sq_nonneg (μ[X] - 1 / 2)]
+  linarith
+
+theorem sampleAverage_measurable {Ω : Type*} [MeasurableSpace Ω] {n : ℕ} {X : Ω → ℝ}
+    (hX : Measurable X) : Measurable (sampleAverage (n := n) X) := by
+  unfold sampleAverage
+  refine Measurable.div_const ?_ (n : ℝ)
+  refine Finset.measurable_sum _ fun i _ => hX.comp ?_
+  exact measurable_pi_apply i
+
+theorem sampleAverage_mem_Icc {Ω : Type*} {n : ℕ} (hn : 0 < n) {X : Ω → ℝ}
+    (hbound : ∀ ω, X ω ∈ Set.Icc (0 : ℝ) 1) :
+    ∀ ω : Fin n → Ω, sampleAverage (n := n) X ω ∈ Set.Icc (0 : ℝ) 1 := by
+  intro ω
+  unfold sampleAverage
+  have hsum0 : 0 ≤ ∑ i : Fin n, X (ω i) :=
+    Finset.sum_nonneg fun i _ => (hbound (ω i)).1
+  have hsum1 : ∑ i : Fin n, X (ω i) ≤ (n : ℝ) := by
+    have : ∑ i : Fin n, X (ω i) ≤ ∑ i : Fin n, (1 : ℝ) :=
+      Finset.sum_le_sum fun i _ => (hbound (ω i)).2
+    simpa [Finset.sum_const, Finset.card_univ, Fintype.card_fin] using this
+  have hn0 : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+  constructor
+  · exact div_nonneg hsum0 hn0.le
+  · exact (div_le_one₀ hn0).mpr hsum1
+
+theorem sampleAverage_mean {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
+    [IsProbabilityMeasure P] {X : Ω → ℝ} (hX : AEMeasurable X P)
+    (hbound : ∀ᵐ ω ∂P, X ω ∈ Set.Icc (0 : ℝ) 1) {n : ℕ} (hn : 0 < n) :
+    ∫ ω, sampleAverage (n := n) X ω ∂Measure.pi (fun _ : Fin n => P) = ∫ x, X x ∂P := by
+  haveI (i : Fin n) : IsProbabilityMeasure ((fun _ : Fin n => P) i) := inferInstance
+  have hpi : IsProbabilityMeasure (Measure.pi (fun _ : Fin n => P)) := inferInstance
+  have hint : Integrable X P := by
+    have hnorm : ∀ᵐ ω ∂P, ‖X ω‖ ≤ 1 := hbound.mono fun ω h => by
+      rw [Real.norm_eq_abs, abs_le]
+      exact ⟨by linarith [h.1], by linarith [h.2]⟩
+    exact (integrable_const (1 : ℝ)).mono' hX.aestronglyMeasurable
+      (hnorm.mono fun ω h => by simpa using h)
+  unfold sampleAverage
+  have hcoord (i : Fin n) :
+      ∫ ω : Fin n → Ω, X (ω i) ∂Measure.pi (fun _ : Fin n => P) = ∫ x, X x ∂P :=
+    integral_comp_eval hX.aestronglyMeasurable
+  have hsum : ∫ ω : Fin n → Ω, ∑ i, X (ω i) ∂Measure.pi (fun _ : Fin n => P) =
+      ∑ i : Fin n, ∫ x, X x ∂P := by
+    rw [integral_finsetSum Finset.univ (fun i _ => integrable_comp_eval hint)]
+    exact Finset.sum_congr rfl fun i _ => hcoord i
+  have hn0 : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+  calc ∫ ω, (∑ i, X (ω i)) / (n : ℝ) ∂Measure.pi (fun _ : Fin n => P)
+      = (∫ ω, ∑ i, X (ω i) ∂Measure.pi (fun _ : Fin n => P)) / (n : ℝ) := by
+        rw [integral_div]
+    _ = ((n : ℝ) * ∫ x, X x ∂P) / (n : ℝ) := by
+        rw [hsum, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+    _ = ∫ x, X x ∂P := by field_simp
+
+theorem sampleAverage_variance_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
+    [IsProbabilityMeasure P] {X : Ω → ℝ} (hX : AEMeasurable X P)
+    (hbound : ∀ᵐ ω ∂P, X ω ∈ Set.Icc (0 : ℝ) 1) {n : ℕ} (hn : 0 < n) :
+    variance (sampleAverage (n := n) X) (Measure.pi (fun _ : Fin n => P)) ≤
+      1 / (4 * (n : ℝ)) := by
+  haveI (i : Fin n) : IsProbabilityMeasure ((fun _ : Fin n => P) i) := inferInstance
+  have hpi : IsProbabilityMeasure (Measure.pi (fun _ : Fin n => P)) := inferInstance
+  have hvarX : variance X P ≤ 1 / 4 := unitInterval_variance_le hX hbound
+  have hmem (i : Fin n) : MemLp X 2 ((fun _ : Fin n => P) i) := by
+    have hnorm : ∀ᵐ ω ∂P, ‖X ω‖ ≤ 1 := hbound.mono fun ω h => by
+      rw [Real.norm_eq_abs, abs_le]
+      exact ⟨by linarith [h.1], by linarith [h.2]⟩
+    exact MemLp.of_bound (p := 2) hX.aestronglyMeasurable 1 hnorm
+  have hsum : variance (∑ i : Fin n, fun ω : Fin n → Ω => X (ω i))
+      (Measure.pi (fun _ : Fin n => P)) = ∑ i : Fin n, variance X P := by
+    simpa using variance_sum_pi (μ := fun _ : Fin n => P) (X := fun _ : Fin n => X) hmem
+  have hcard : ∑ i : Fin n, variance X P = (n : ℝ) * variance X P := by
+    simp [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+  have hscale : variance (sampleAverage (n := n) X) (Measure.pi (fun _ : Fin n => P)) =
+      (1 / (n : ℝ)) ^ 2 * variance (∑ i : Fin n, fun ω : Fin n → Ω => X (ω i))
+        (Measure.pi (fun _ : Fin n => P)) := by
+    have hn0 : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.mpr hn.ne'
+    have hid : sampleAverage (n := n) X =
+        fun ω => (1 / (n : ℝ)) * (∑ i : Fin n, X (ω i)) := by
+      ext ω
+      unfold sampleAverage
+      field_simp
+    rw [hid]
+    simpa [div_eq_mul_inv] using
+      variance_const_mul (1 / (n : ℝ))
+        (∑ i : Fin n, fun ω : Fin n → Ω => X (ω i))
+        (Measure.pi (fun _ : Fin n => P))
+  have hle : (1 / (n : ℝ)) ^ 2 * ((n : ℝ) * variance X P) ≤ 1 / (4 * (n : ℝ)) := by
+    have hn0 : (0 : ℝ) < n := Nat.cast_pos.mpr hn
+    have hvar_nonneg : 0 ≤ variance X P := variance_nonneg _ _
+    have : (1 / (n : ℝ)) ^ 2 * ((n : ℝ) * variance X P) =
+        variance X P / (n : ℝ) := by field_simp
+    rw [this]
+    have h4 : variance X P / (n : ℝ) ≤ (1 / 4) / (n : ℝ) := by
+      exact div_le_div_of_nonneg_right hvarX hn0.le
+    have hrewrite : (1 / 4) / (n : ℝ) = 1 / (4 * (n : ℝ)) := by field_simp
+    linarith
+  calc variance (sampleAverage (n := n) X) (Measure.pi (fun _ : Fin n => P))
+      = (1 / (n : ℝ)) ^ 2 *
+          variance (∑ i : Fin n, fun ω : Fin n → Ω => X (ω i))
+            (Measure.pi (fun _ : Fin n => P)) := hscale
+    _ = (1 / (n : ℝ)) ^ 2 * ((n : ℝ) * variance X P) := by rw [hsum, hcard]
+    _ ≤ 1 / (4 * (n : ℝ)) := hle
+
+/-- Chebyshev's bound on one tail of the sample average, recorded as a real probability. -/
+theorem sampleAverage_deviation_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
+    [IsProbabilityMeasure P] {X : Ω → ℝ} (hX : Measurable X)
+    (hbound : ∀ ω, X ω ∈ Set.Icc (0 : ℝ) 1) {n : ℕ} (hn : 0 < n) {c : ℝ} (hc : 0 < c) :
+    (Measure.pi (fun _ : Fin n => P)).real
+        {ω | c ≤ |sampleAverage (n := n) X ω -
+          ∫ η, sampleAverage (n := n) X η ∂Measure.pi (fun _ : Fin n => P)|} ≤
+      (1 / (4 * (n : ℝ))) / c ^ 2 := by
+  haveI (i : Fin n) : IsProbabilityMeasure ((fun _ : Fin n => P) i) := inferInstance
+  have hpi : IsProbabilityMeasure (Measure.pi (fun _ : Fin n => P)) := inferInstance
+  let μn := Measure.pi (fun _ : Fin n => P)
+  let avg := sampleAverage (n := n) X
+  have hbound_ae : ∀ᵐ ω ∂P, X ω ∈ Set.Icc (0 : ℝ) 1 := ae_of_all _ hbound
+  have hvar := sampleAverage_variance_le hX.aemeasurable hbound_ae hn
+  have havg_bound : ∀ ω, avg ω ∈ Set.Icc (0 : ℝ) 1 := sampleAverage_mem_Icc hn hbound
+  have hnorm : ∀ᵐ ω ∂μn, ‖avg ω‖ ≤ 1 := ae_of_all _ fun ω => by
+    rw [Real.norm_eq_abs, abs_le]
+    exact ⟨by linarith [(havg_bound ω).1], by linarith [(havg_bound ω).2]⟩
+  have hmeas : AEMeasurable avg μn := (sampleAverage_measurable hX).aemeasurable
+  have hLp : MemLp avg 2 μn := MemLp.of_bound (p := 2) hmeas.aestronglyMeasurable 1 hnorm
+  have hcheb := meas_ge_le_variance_div_sq hLp hc
+  have hset : μn {ω | c ≤ |avg ω - μn[avg]|} ≠ ⊤ := measure_ne_top _ _
+  have hreal : μn.real {ω | c ≤ |avg ω - μn[avg]|} ≤ variance avg μn / c ^ 2 := by
+    rw [measureReal_def]
+    exact (ENNReal.toReal_le_toReal hset ENNReal.ofReal_ne_top).mpr hcheb
+      |>.trans_eq (ENNReal.toReal_ofReal (div_nonneg (variance_nonneg _ _) (sq_nonneg _)))
+  have hdiv : variance avg μn / c ^ 2 ≤ (1 / (4 * (n : ℝ))) / c ^ 2 :=
+    div_le_div_of_nonneg_right hvar (sq_nonneg _)
+  exact le_trans hreal hdiv
+
+theorem null_tail_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
+    [IsProbabilityMeasure P] {X : Ω → ℝ} (hX : Measurable X)
+    (hbound : ∀ ω, X ω ∈ Set.Icc (0 : ℝ) 1) {n : ℕ} (hn : 0 < n) {δ : ℝ} (hδ : 0 < δ)
+    (hmean : ∫ x, X x ∂P ≤ 1 / 2) :
+    (Measure.pi (fun _ : Fin n => P)).real
+        {ω | 1 / 2 + δ / 4 < sampleAverage (n := n) X ω} ≤ 4 / ((n : ℝ) * δ ^ 2) := by
+  haveI (i : Fin n) : IsProbabilityMeasure ((fun _ : Fin n => P) i) := inferInstance
+  have hpi : IsProbabilityMeasure (Measure.pi (fun _ : Fin n => P)) := inferInstance
+  let μn := Measure.pi (fun _ : Fin n => P)
+  let avg := sampleAverage (n := n) X
+  have hmean_avg : μn[avg] = ∫ x, X x ∂P :=
+    sampleAverage_mean hX.aemeasurable (ae_of_all _ hbound) hn
+  have hc : (0 : ℝ) < δ / 4 := by linarith
+  have hdev := sampleAverage_deviation_le (P := P) hX hbound hn hc
+  have hsub : {ω | 1 / 2 + δ / 4 < avg ω} ⊆
+      {ω | δ / 4 ≤ |avg ω - μn[avg]|} := by
+    intro ω hω
+    simp only [Set.mem_setOf_eq] at hω ⊢
+    have hstrict : δ / 4 < avg ω - μn[avg] := by
+      linarith [hmean, hω, hmean_avg]
+    have hpos : 0 ≤ avg ω - μn[avg] := by linarith
+    rw [abs_of_nonneg hpos]
+    exact le_of_lt hstrict
+  have hmono : μn.real {ω | 1 / 2 + δ / 4 < avg ω} ≤
+      μn.real {ω | δ / 4 ≤ |avg ω - μn[avg]|} :=
+    measureReal_mono hsub (measure_ne_top _ _)
+  have hconst : (1 / (4 * (n : ℝ))) / (δ / 4) ^ 2 = 4 / ((n : ℝ) * δ ^ 2) := by
+    field_simp
+  have htail : μn.real {ω | 1 / 2 + δ / 4 < avg ω} ≤
+      (1 / (4 * (n : ℝ))) / (δ / 4) ^ 2 := le_trans hmono hdev
+  rwa [hconst] at htail
+
+theorem margin_tail_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
+    [IsProbabilityMeasure P] {X : Ω → ℝ} (hX : Measurable X)
+    (hbound : ∀ ω, X ω ∈ Set.Icc (0 : ℝ) 1) {n : ℕ} (hn : 0 < n) {δ : ℝ} (hδ : 0 < δ)
+    (hmean : 1 / 2 + δ / 2 ≤ ∫ x, X x ∂P) :
+    (Measure.pi (fun _ : Fin n => P)).real
+        {ω | sampleAverage (n := n) X ω ≤ 1 / 2 + δ / 4} ≤ 4 / ((n : ℝ) * δ ^ 2) := by
+  haveI (i : Fin n) : IsProbabilityMeasure ((fun _ : Fin n => P) i) := inferInstance
+  have hpi : IsProbabilityMeasure (Measure.pi (fun _ : Fin n => P)) := inferInstance
+  let μn := Measure.pi (fun _ : Fin n => P)
+  let avg := sampleAverage (n := n) X
+  have hmean_avg : μn[avg] = ∫ x, X x ∂P :=
+    sampleAverage_mean hX.aemeasurable (ae_of_all _ hbound) hn
+  have hc : (0 : ℝ) < δ / 4 := by linarith
+  have hdev := sampleAverage_deviation_le (P := P) hX hbound hn hc
+  have hsub : {ω | avg ω ≤ 1 / 2 + δ / 4} ⊆
+      {ω | δ / 4 ≤ |avg ω - μn[avg]|} := by
+    intro ω hω
+    simp only [Set.mem_setOf_eq] at hω ⊢
+    have hgap : δ / 4 ≤ μn[avg] - avg ω := by
+      linarith [hmean, hω, hmean_avg]
+    have hpos : 0 ≤ μn[avg] - avg ω := by linarith
+    rw [abs_sub_comm, abs_of_nonneg hpos]
+    exact hgap
+  have hmono : μn.real {ω | avg ω ≤ 1 / 2 + δ / 4} ≤
+      μn.real {ω | δ / 4 ≤ |avg ω - μn[avg]|} :=
+    measureReal_mono hsub (measure_ne_top _ _)
+  have hconst : (1 / (4 * (n : ℝ))) / (δ / 4) ^ 2 = 4 / ((n : ℝ) * δ ^ 2) := by
+    field_simp
+  have htail : μn.real {ω | avg ω ≤ 1 / 2 + δ / 4} ≤
+      (1 / (4 * (n : ℝ))) / (δ / 4) ^ 2 := le_trans hmono hdev
+  rwa [hconst] at htail
+
+/-- The indicator that the sample average exceeds `1 / 2 + δ / 4` has expectation gap
+at least `1 - 8 / (n δ ^ 2)` between a margin law and a null law. -/
+theorem nfold_chebyshev_gap {Ω : Type*} [MeasurableSpace Ω]
+    {Pnull Palt : Measure Ω} [IsProbabilityMeasure Pnull] [IsProbabilityMeasure Palt]
+    {X : Ω → ℝ} (hX : Measurable X) (hbound : ∀ ω, X ω ∈ Set.Icc (0 : ℝ) 1)
+    {n : ℕ} (hn : 0 < n) {δ : ℝ} (hδ : 0 < δ)
+    (hnull : ∫ x, X x ∂Pnull ≤ 1 / 2)
+    (halt : 1 / 2 + δ / 2 ≤ ∫ x, X x ∂Palt) :
+    (∫ ω, {η | 1 / 2 + δ / 4 < sampleAverage (n := n) X η}.indicator (fun _ => (1 : ℝ)) ω
+        ∂Measure.pi (fun _ : Fin n => Palt)) -
+      ∫ ω, {η | 1 / 2 + δ / 4 < sampleAverage (n := n) X η}.indicator (fun _ => (1 : ℝ)) ω
+        ∂Measure.pi (fun _ : Fin n => Pnull) ≥
+      1 - 8 / ((n : ℝ) * δ ^ 2) := by
+  haveI (i : Fin n) : IsProbabilityMeasure ((fun _ : Fin n => Pnull) i) := inferInstance
+  haveI (i : Fin n) : IsProbabilityMeasure ((fun _ : Fin n => Palt) i) := inferInstance
+  let μnull := Measure.pi (fun _ : Fin n => Pnull)
+  let μalt := Measure.pi (fun _ : Fin n => Palt)
+  let tail : Set (Fin n → Ω) := {ω | 1 / 2 + δ / 4 < sampleAverage (n := n) X ω}
+  have hmeas : MeasurableSet tail :=
+    measurableSet_lt measurable_const (sampleAverage_measurable hX)
+  have hnull_real := null_tail_le (P := Pnull) hX hbound hn hδ hnull
+  have halt_miss := margin_tail_le (P := Palt) hX hbound hn hδ halt
+  have huniv_null : μnull.real Set.univ = 1 := by
+    simp [measureReal_def, measure_univ]
+  have huniv_alt : μalt.real Set.univ = 1 := by
+    simp [measureReal_def, measure_univ]
+  have hcompl_alt : μalt.real tail + μalt.real tailᶜ = 1 := by
+    rw [measureReal_add_measureReal_compl hmeas, huniv_alt]
+  have hmiss : μalt.real {ω | sampleAverage (n := n) X ω ≤ 1 / 2 + δ / 4} = μalt.real tailᶜ := by
+    congr
+    ext ω
+    simp [tail]
+  have halt_ge : 1 - 4 / ((n : ℝ) * δ ^ 2) ≤ μalt.real tail := by
+    have : μalt.real tailᶜ ≤ 4 / ((n : ℝ) * δ ^ 2) := by
+      rw [← hmiss]
+      exact halt_miss
+    linarith
+  have hint_alt :
+      ∫ ω, tail.indicator (fun _ => (1 : ℝ)) ω ∂μalt = μalt.real tail :=
+    integral_indicator_one hmeas
+  have hint_null :
+      ∫ ω, tail.indicator (fun _ => (1 : ℝ)) ω ∂μnull = μnull.real tail :=
+    integral_indicator_one hmeas
+  have hnull_le : μnull.real tail ≤ 4 / ((n : ℝ) * δ ^ 2) := by
+    simpa [μnull, tail] using hnull_real
+  have hgoal :
+      (∫ ω, {ω | 1 / 2 + δ / 4 < sampleAverage (n := n) X ω}.indicator (fun _ => (1 : ℝ)) ω ∂μalt) -
+        ∫ ω, {ω | 1 / 2 + δ / 4 < sampleAverage (n := n) X ω}.indicator (fun _ => (1 : ℝ)) ω ∂μnull ≥
+        1 - 8 / ((n : ℝ) * δ ^ 2) := by
+    rw [hint_alt, hint_null]
+    have hdiff : μalt.real tail - μnull.real tail ≥
+        1 - 2 * (4 / ((n : ℝ) * δ ^ 2)) := by
+      linarith [halt_ge, hnull_le]
+    have htwice : 2 * (4 / ((n : ℝ) * δ ^ 2)) = 8 / ((n : ℝ) * δ ^ 2) := by
+      field_simp
+      norm_num
+    linarith [hdiff, htwice]
+  simpa [μalt, μnull] using hgoal
+
+/-- `(J - I + 1) / 2` lies in `[0, 1]` when `I` and `J` do. -/
+theorem foldStat_mem_Icc {Ω : Type*} {I J : Ω → ℝ}
+    (hI : ∀ ω, I ω ∈ Set.Icc (0 : ℝ) 1) (hJ : ∀ ω, J ω ∈ Set.Icc (0 : ℝ) 1) :
+    ∀ ω, (J ω - I ω + 1) / 2 ∈ Set.Icc (0 : ℝ) 1 := by
+  intro ω
+  refine ⟨?_, ?_⟩
+  · have hJ0 := (hJ ω).1
+    have hI1 := (hI ω).2
+    linarith
+  · have hJ1 := (hJ ω).2
+    have hI0 := (hI ω).1
+    linarith
+
+theorem fold_integrable {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    [IsProbabilityMeasure μ] {Z : Ω → ℝ} (hZ : AEMeasurable Z μ)
+    (hbound : ∀ᵐ ω ∂μ, Z ω ∈ Set.Icc (0 : ℝ) 1) : Integrable Z μ := by
+  have hnorm : ∀ᵐ ω ∂μ, ‖Z ω‖ ≤ 1 := hbound.mono fun ω h => by
+    rw [Real.norm_eq_abs, abs_le]
+    exact ⟨by linarith [h.1], by linarith [h.2]⟩
+  exact (integrable_const (1 : ℝ)).mono' hZ.aestronglyMeasurable
+    (hnorm.mono fun ω h => by simpa using h)
+
+theorem fold_mean_le_half {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    [IsProbabilityMeasure μ] {I J : Ω → ℝ} (hI : Integrable I μ) (hJ : Integrable J μ)
+    (hgap : ∫ ω, J ω ∂μ ≤ ∫ ω, I ω ∂μ) :
+    ∫ ω, (J ω - I ω + 1) / 2 ∂μ ≤ 1 / 2 := by
+  have hid := indicator_fold_expectation μ hI hJ
+  linarith
+
+theorem fold_mean_ge_margin {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
+    [IsProbabilityMeasure μ] {I J : Ω → ℝ} (hI : Integrable I μ) (hJ : Integrable J μ)
+    {δ : ℝ} (hgap : δ ≤ (∫ ω, J ω ∂μ) - ∫ ω, I ω ∂μ) :
+    1 / 2 + δ / 2 ≤ ∫ ω, (J ω - I ω + 1) / 2 ∂μ := by
+  have hid := indicator_fold_expectation μ hI hJ
+  linarith
+
+/-- The folded endpoint statistic, averaged over `n` i.i.d. copies and thresholded,
+separates the margin `q - p ≥ δ` from the null `q - p ≤ 0` by at least `1 - 8 / (n δ ^ 2)`. -/
+theorem nfold_fold_gap {Ω : Type*} [MeasurableSpace Ω]
+    {Pnull Palt : Measure Ω} [IsProbabilityMeasure Pnull] [IsProbabilityMeasure Palt]
+    {I J : Ω → ℝ} (hIm : Measurable I) (hJm : Measurable J)
+    (hI : ∀ ω, I ω ∈ Set.Icc (0 : ℝ) 1) (hJ : ∀ ω, J ω ∈ Set.Icc (0 : ℝ) 1)
+    {n : ℕ} (hn : 0 < n) {δ : ℝ} (hδ : 0 < δ)
+    (hnull : (∫ ω, J ω ∂Pnull) - ∫ ω, I ω ∂Pnull ≤ 0)
+    (halt : δ ≤ (∫ ω, J ω ∂Palt) - ∫ ω, I ω ∂Palt) :
+    (∫ ω, {η | 1 / 2 + δ / 4 < sampleAverage (n := n) (fun x => (J x - I x + 1) / 2) η}.indicator
+          (fun _ => (1 : ℝ)) ω ∂Measure.pi (fun _ : Fin n => Palt)) -
+      ∫ ω, {η | 1 / 2 + δ / 4 < sampleAverage (n := n) (fun x => (J x - I x + 1) / 2) η}.indicator
+          (fun _ => (1 : ℝ)) ω ∂Measure.pi (fun _ : Fin n => Pnull) ≥
+      1 - 8 / ((n : ℝ) * δ ^ 2) := by
+  let X : Ω → ℝ := fun x => (J x - I x + 1) / 2
+  have hX : Measurable X := ((hJm.sub hIm).add measurable_const).div_const 2
+  have hbound : ∀ ω, X ω ∈ Set.Icc (0 : ℝ) 1 := foldStat_mem_Icc hI hJ
+  have hInull : Integrable I Pnull :=
+    fold_integrable hIm.aemeasurable (ae_of_all _ hI)
+  have hJnull : Integrable J Pnull :=
+    fold_integrable hJm.aemeasurable (ae_of_all _ hJ)
+  have hIalt : Integrable I Palt :=
+    fold_integrable hIm.aemeasurable (ae_of_all _ hI)
+  have hJalt : Integrable J Palt :=
+    fold_integrable hJm.aemeasurable (ae_of_all _ hJ)
+  have hnull_mean : ∫ x, X x ∂Pnull ≤ 1 / 2 :=
+    fold_mean_le_half hInull hJnull (by linarith)
+  have halt_mean : 1 / 2 + δ / 2 ≤ ∫ x, X x ∂Palt := fold_mean_ge_margin hIalt hJalt halt
+  simpa [X] using nfold_chebyshev_gap hX hbound hn hδ hnull_mean halt_mean
+
+theorem nfold_gap_exceeds_eta {δ n : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) (hn : 0 < n)
+    (h : 8 / (δ ^ 2 * (1 - eta δ)) < n) :
+    eta δ < 1 - 8 / (n * δ ^ 2) := by
+  have hη : eta δ < 1 := eta_lt_one hδ1
+  have hden : 0 < δ ^ 2 * (1 - eta δ) := by
+    have hδsq : 0 < δ ^ 2 := by positivity
+    have hrest : 0 < 1 - eta δ := by linarith
+    positivity
+  have hnδ : 0 < n * δ ^ 2 := by
+    have hδsq : 0 < δ ^ 2 := by positivity
+    positivity
+  have h8 : 8 < n * (δ ^ 2 * (1 - eta δ)) := (div_lt_iff₀ hden).mp h
+  have hmul : n * (δ ^ 2 * (1 - eta δ)) = (1 - eta δ) * (n * δ ^ 2) := by ring
+  have hstep : 8 / (n * δ ^ 2) < 1 - eta δ := by
+    rw [div_lt_iff₀ hnδ]
+    linarith
+  linarith
+
+theorem nfold_bound_tendsto {δ : ℝ} (hδ : 0 < δ) :
+    Tendsto (fun n : ℕ => 1 - 8 / ((n : ℝ) * δ ^ 2)) Filter.atTop (nhds 1) := by
+  have hδsq : 0 < δ ^ 2 := by positivity
+  have hden : Tendsto (fun n : ℕ => (n : ℝ) * δ ^ 2) Filter.atTop Filter.atTop :=
+    Tendsto.atTop_mul_const hδsq tendsto_natCast_atTop_atTop
+  have hdiv : Tendsto (fun n : ℕ => 8 / ((n : ℝ) * δ ^ 2)) Filter.atTop (nhds 0) :=
+    Tendsto.div_atTop tendsto_const_nhds hden
+  simpa using tendsto_const_nhds.sub hdiv
+
+/-- Any `[0, 1]`-valued integrable test has expectation gap at most `1`. -/
+theorem bounded_integral_gap_le_one {Ω : Type*} [MeasurableSpace Ω]
+    {μ ν : Measure Ω} [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
+    {φ : Ω → ℝ} (hφ : Integrable φ μ) (hφν : Integrable φ ν)
+    (_h0 : ∀ᵐ ω ∂μ, 0 ≤ φ ω) (h1 : ∀ᵐ ω ∂μ, φ ω ≤ 1)
+    (h0ν : ∀ᵐ ω ∂ν, 0 ≤ φ ω) (h1ν : ∀ᵐ ω ∂ν, φ ω ≤ 1) :
+    ∫ ω, φ ω ∂μ - ∫ ω, φ ω ∂ν ≤ 1 := by
+  have hμ1 : ∫ ω, φ ω ∂μ ≤ 1 := by
+    have hint1 : Integrable (fun _ : Ω => (1 : ℝ)) μ := integrable_const 1
+    have := integral_mono_ae hφ hint1 h1
+    simpa [integral_const, measureReal_def, IsProbabilityMeasure.measure_univ] using this
+  have hν0 : 0 ≤ ∫ ω, φ ω ∂ν := integral_nonneg_of_ae h0ν
+  have hν1 : ∫ ω, φ ω ∂ν ≤ 1 := by
+    have hint1 : Integrable (fun _ : Ω => (1 : ℝ)) ν := integrable_const 1
+    have := integral_mono_ae hφν hint1 h1ν
+    simpa [integral_const, measureReal_def, IsProbabilityMeasure.measure_univ] using this
+  linarith
 
 end
 
