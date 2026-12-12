@@ -16,6 +16,8 @@ import Mathlib.Analysis.InnerProductSpace.PiL2
 import Mathlib.Analysis.Normed.Module.FiniteDimension
 import Mathlib.Analysis.Normed.Module.HahnBanach
 import Mathlib.Analysis.Normed.Module.WeakDual
+import Mathlib.Analysis.LocallyConvex.Separation
+import Mathlib.Analysis.Convex.Basic
 import Mathlib.Topology.UniformSpace.Cauchy
 import Mathlib.MeasureTheory.Measure.Sum
 import Mathlib.MeasureTheory.Measure.WithDensity
@@ -2195,6 +2197,69 @@ theorem mixture_pi_ge {Ω : Type*} [MeasurableSpace Ω] (n : ℕ) (ε : ℝ) (h�
         simpa [← hsmul] using hprod
       exact (map_equiv_le_iff e _ _).1 hmap
 
+/-- On each coordinate, `P` if the index lies in `t` and `H` otherwise. -/
+def subsetMix {Ω : Type*} [MeasurableSpace Ω] {n : ℕ}
+    (P H : Measure Ω) (t : Finset (Fin n)) : Fin n → Measure Ω :=
+  fun i => if i ∈ t then P else H
+
+lemma subsetMix_probability {Ω : Type*} [MeasurableSpace Ω] {n : ℕ}
+    (P H : Measure Ω) [IsProbabilityMeasure P] [IsProbabilityMeasure H]
+    (t : Finset (Fin n)) (i : Fin n) : IsProbabilityMeasure (subsetMix P H t i) := by
+  classical
+  dsimp [subsetMix]
+  split_ifs <;> infer_instance
+
+/-- The product of a two-point mixture is the sum, over subsets `t`, of the product that uses `P`
+on `t` and `H` off `t`, with weight `(1-ε)^|t| ε^{n-|t|}`. -/
+theorem mixture_pi_expand {Ω : Type*} [MeasurableSpace Ω] (n : ℕ) (ε : ℝ) (hε0 : 0 ≤ ε)
+    (hε1 : ε ≤ 1) (P H : Measure Ω) [IsProbabilityMeasure P] [IsProbabilityMeasure H] :
+    Measure.pi (fun _ : Fin n => mixMeasure ε P H) =
+      ∑ t : Finset (Fin n),
+        ENNReal.ofReal ((1 - ε) ^ t.card * ε ^ (tᶜ : Finset (Fin n)).card) •
+          Measure.pi (subsetMix P H t) := by
+  classical
+  haveI : IsProbabilityMeasure (mixMeasure ε P H) :=
+    mixMeasure_isProbability ε hε0 hε1 P H
+  refine Measure.pi_eq fun s hs => ?_
+  have hQ (i : Fin n) :
+      mixMeasure ε P H (s i) =
+        ENNReal.ofReal (1 - ε) * P (s i) + ENNReal.ofReal ε * H (s i) := by
+    simp only [mixMeasure, add_apply, smul_apply, smul_eq_mul]
+  have hrect (t : Finset (Fin n)) :
+      Measure.pi (subsetMix P H t) (univ.pi s) =
+        (∏ i ∈ t, P (s i)) * ∏ i ∈ tᶜ, H (s i) := by
+    haveI (i : Fin n) : IsProbabilityMeasure (subsetMix P H t i) :=
+      subsetMix_probability P H t i
+    rw [Measure.pi_pi, ← Finset.prod_mul_prod_compl t (fun i => subsetMix P H t i (s i))]
+    congr 1
+    · refine Finset.prod_congr rfl fun i hi => ?_
+      simp [subsetMix, hi]
+    · refine Finset.prod_congr rfl fun i hi => ?_
+      have hnot : i ∉ t := by simpa using hi
+      simp [subsetMix, hnot]
+  rw [FunLike.coe_sum, Finset.sum_apply]
+  simp_rw [smul_apply, hrect, smul_eq_mul]
+  have hcoeff (t : Finset (Fin n)) :
+      ENNReal.ofReal ((1 - ε) ^ t.card * ε ^ (tᶜ : Finset (Fin n)).card) *
+          ((∏ i ∈ t, P (s i)) * ∏ i ∈ tᶜ, H (s i)) =
+        (∏ i ∈ t, ENNReal.ofReal (1 - ε) * P (s i)) *
+          ∏ i ∈ tᶜ, ENNReal.ofReal ε * H (s i) := by
+    set a : ENNReal := ENNReal.ofReal ((1 - ε) ^ t.card)
+    set b : ENNReal := ENNReal.ofReal (ε ^ (tᶜ : Finset (Fin n)).card)
+    set cprod : ENNReal := ∏ i ∈ t, P (s i)
+    set dprod : ENNReal := ∏ i ∈ tᶜ, H (s i)
+    have hP : ∏ i ∈ t, ENNReal.ofReal (1 - ε) * P (s i) = a * cprod := by
+      rw [Finset.prod_mul_distrib, Finset.prod_const,
+        ← ENNReal.ofReal_pow (sub_nonneg.mpr hε1)]
+    have hH : ∏ i ∈ tᶜ, ENNReal.ofReal ε * H (s i) = b * dprod := by
+      rw [Finset.prod_mul_distrib, Finset.prod_const, ← ENNReal.ofReal_pow hε0]
+    rw [hP, hH, ENNReal.ofReal_mul (pow_nonneg (sub_nonneg.mpr hε1) _), mul_assoc,
+      mul_left_comm b cprod, ← mul_assoc]
+  simp_rw [hcoeff]
+  rw [← Fintype.prod_add (fun i => ENNReal.ofReal (1 - ε) * P (s i))
+      (fun i => ENNReal.ofReal ε * H (s i)),
+    ← funext hQ]
+
 /-- A nonnegative test of the sample loses at most the factor `(1-ε)^n` under contamination. -/
 theorem nfold_integral_ge {Ω : Type*} [MeasurableSpace Ω] (n : ℕ) (ε : ℝ) (hε0 : 0 ≤ ε)
     (hε1 : ε ≤ 1) (P H : Measure Ω) [IsProbabilityMeasure P] [IsProbabilityMeasure H]
@@ -2337,6 +2402,104 @@ theorem weakStar_uniform_gap {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ
   have hval : φ' (p - y) = ‖p - y‖ := by
     simpa [φ', StrongDual.toWeakDual_apply] using hgy
   linarith [hδ y hy]
+
+/-- The same uniform gap, with no compactness assumption on `Y`. The open ball of radius `δ`
+about `p` is disjoint from `Y`, and the geometric Hahn–Banach theorem supplies the functional. -/
+theorem weakStar_uniform_gap_convex {E : Type*} [NormedAddCommGroup E] [NormedSpace ℝ E]
+    (p : E) {Y : Set E} (hYconv : Convex ℝ Y)
+    (δ : ℝ) (hδ : ∀ y ∈ Y, δ ≤ ‖p - y‖) :
+    ∃ φ ∈ dualBall E, ∀ y ∈ Y, δ ≤ φ (p - y) := by
+  rcases le_or_gt δ 0 with hδ0 | hδpos
+  · let φ0 : WeakDual ℝ E := StrongDual.toWeakDual 0
+    refine ⟨φ0, ?_, fun y _ => ?_⟩
+    · simp [φ0, dualBall, Metric.mem_closedBall]
+    · rw [show φ0 (p - y) = (0 : StrongDual ℝ E) (p - y) from
+        StrongDual.toWeakDual_apply 0 (p - y), ContinuousLinearMap.zero_apply]
+      exact hδ0
+  let B := Metric.ball p δ
+  have hBconv : Convex ℝ B := convex_ball _ _
+  have hBopen : IsOpen B := Metric.isOpen_ball
+  have hdisj : Disjoint B Y := by
+    refine Set.disjoint_left.mpr ?_
+    intro z hzB hzY
+    have hlt : ‖p - z‖ < δ := by
+      simpa [dist_eq_norm, norm_sub_rev] using (Metric.mem_ball.mp hzB)
+    exact (not_le_of_gt hlt) (hδ z hzY)
+  obtain ⟨f, u, hfB, hfY⟩ :=
+    geometric_hahn_banach_open hBconv hBopen hYconv hdisj
+  have hpB : p ∈ B := Metric.mem_ball_self hδpos
+  have hgap : 0 < u - f p := by linarith [hfB p hpB]
+  have hnorm : ‖f‖ ≤ (u - f p) / δ := by
+    refine ContinuousLinearMap.opNorm_le_bound f (div_nonneg hgap.le hδpos.le) fun x => ?_
+    refine le_of_forall_pos_le_add fun η hη => ?_
+    set ε : ℝ := η * δ / (u - f p)
+    have hε : 0 < ε := by positivity
+    by_cases hx0 : x = 0
+    · simp [hx0, hη.le]
+    · have hx : ‖x‖ ≠ 0 := norm_ne_zero_iff.mpr hx0
+      set v : E := (δ / (‖x‖ + ε)) • x
+      have hden : 0 < ‖x‖ + ε := by positivity
+      have hcoef : 0 < δ / (‖x‖ + ε) := div_pos hδpos hden
+      have hvlt : ‖v‖ < δ := by
+        rw [norm_smul, Real.norm_eq_abs, abs_of_pos hcoef, div_mul_eq_mul_div, div_lt_iff₀ hden]
+        nlinarith [norm_pos_iff.mpr hx0]
+      have hplus : p + v ∈ B := by
+        rw [Metric.mem_ball, dist_eq_norm]
+        simpa using hvlt
+      have hminus : p - v ∈ B := by
+        rw [Metric.mem_ball, dist_eq_norm]
+        simpa [norm_neg] using hvlt
+      have hfv : f v = (δ / (‖x‖ + ε)) * f x := by simp [v]
+      have habs : |f v| < u - f p := by
+        have h1 : f p + f v < u := by simpa [map_add] using hfB _ hplus
+        have h2 : f p - f v < u := by simpa [map_sub] using hfB _ hminus
+        rw [abs_lt]
+        constructor <;> linarith
+      have hmul : (δ / (‖x‖ + ε)) * ‖f x‖ < u - f p := by
+        calc (δ / (‖x‖ + ε)) * ‖f x‖
+            = |(δ / (‖x‖ + ε)) * f x| := by
+              rw [abs_mul, abs_of_pos hcoef, Real.norm_eq_abs]
+          _ = |f v| := by rw [← hfv]
+          _ < u - f p := habs
+      have hlin : ‖f x‖ * δ < (u - f p) * (‖x‖ + ε) := by
+        have hmul' := mul_lt_mul_of_pos_right hmul hden
+        have hl : (δ / (‖x‖ + ε)) * ‖f x‖ * (‖x‖ + ε) = ‖f x‖ * δ := by
+          field_simp
+        rwa [hl] at hmul'
+      have hlt : ‖f x‖ < (u - f p) / δ * ‖x‖ + η := by
+        have hdiv : ‖f x‖ < (u - f p) * (‖x‖ + ε) / δ := (lt_div_iff₀ hδpos).mpr hlin
+        have hsplit : (u - f p) * (‖x‖ + ε) / δ =
+            (u - f p) / δ * ‖x‖ + (u - f p) / δ * ε := by ring
+        have hηeq : (u - f p) / δ * ε = η := by
+          rw [show ε = η * δ / (u - f p) from rfl]
+          field_simp [hgap.ne', hδpos.ne']
+        linarith
+      exact hlt.le
+  let c : ℝ := δ / (u - f p)
+  have hc : 0 < c := div_pos hδpos hgap
+  let g : StrongDual ℝ E := c • (-f)
+  have hg : ‖g‖ ≤ 1 := by
+    rw [norm_smul, Real.norm_eq_abs, abs_of_pos hc, norm_neg]
+    calc c * ‖f‖ ≤ c * ((u - f p) / δ) := mul_le_mul_of_nonneg_left hnorm hc.le
+      _ = 1 := by
+        calc c * ((u - f p) / δ) = δ / (u - f p) * ((u - f p) / δ) := rfl
+          _ = δ / δ := div_mul_div_cancel₀ (ne_of_gt hgap)
+          _ = 1 := div_self hδpos.ne'
+  let φ : WeakDual ℝ E := StrongDual.toWeakDual g
+  refine ⟨φ, ?_, ?_⟩
+  · rw [dualBall, Set.mem_preimage, Metric.mem_closedBall, dist_zero_right,
+      StrongDual.toStrongDual_toWeakDual]
+    simpa using hg
+  · intro y hy
+    have hyu : u ≤ f y := hfY y hy
+    have hval : g (p - y) = c * (f y - f p) := by
+      simp only [g, smul_apply, ContinuousLinearMap.neg_apply, map_sub]
+      ring
+    have hge : δ ≤ c * (f y - f p) := by
+      have hbase : u - f p ≤ f y - f p := by linarith
+      calc δ = c * (u - f p) := (div_mul_cancel₀ _ (ne_of_gt hgap)).symm
+        _ ≤ c * (f y - f p) := mul_le_mul_of_nonneg_left hbase hc.le
+    simpa [φ, StrongDual.toWeakDual_apply, hval] using hge
 
 /-- The norm distance to a set and to its closure have the same infimum. -/
 theorem norm_inf_closure {E : Type*} [NormedAddCommGroup E] (p : E) (S : Set E)
