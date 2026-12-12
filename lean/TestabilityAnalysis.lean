@@ -2838,6 +2838,28 @@ theorem dTest_product_bernoulli {p q u v : ℝ}
   rw [dTest, hset]
   exact (tvBernoulli_isGreatest p q u v).csSup_eq
 
+/-- The four-cell sum comparing `(ε, 1/2)` with `(0, 1/2)` is the test distance. -/
+theorem two_point_hull_dTest {ε : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1) :
+    dTest ((bernoulliBit ε).prod (bernoulliBit (1 / 2)))
+        ((bernoulliBit 0).prod (bernoulliBit (1 / 2))) = ε := by
+  have hhalf0 : (0 : ℝ) ≤ 1 / 2 := by norm_num
+  have hhalf1 : (1 : ℝ) / 2 ≤ 1 := by norm_num
+  have h00 : (0 : ℝ) ≤ 0 := le_rfl
+  have h01 : (0 : ℝ) ≤ 1 := by norm_num
+  rw [dTest_product_bernoulli hε0 hε1 hhalf0 hhalf1 h00 h01 hhalf0 hhalf1]
+  unfold tvBernoulli
+  have hz1 : (1 - (0 : ℝ)) * (1 - 1 / 2) = 1 - 1 / 2 := by ring
+  have hz2 : (1 - (0 : ℝ)) * (1 / 2) = 1 / 2 := by ring
+  have hz3 : ε * (1 - 1 / 2) - (0 : ℝ) * (1 - 1 / 2) = ε * (1 - 1 / 2) := by ring
+  have hz4 : ε * (1 / 2) - (0 : ℝ) * (1 / 2) = ε * (1 / 2) := by ring
+  rw [hz1, hz2, hz3, hz4]
+  have h1 : (1 - ε) * (1 - 1 / 2) - (1 - 1 / 2) = (1 - ε) / 2 - 1 / 2 := by ring
+  have h2 : (1 - ε) * (1 / 2) - 1 / 2 = (1 - ε) / 2 - 1 / 2 := by ring
+  have h3 : ε * (1 - 1 / 2) = ε / 2 := by ring
+  have h4 : ε * (1 / 2) = ε / 2 := by ring
+  rw [h1, h2, h3, h4]
+  exact two_point_hull_distance ε hε0
+
 /-- The average of the product laws `(ε, 0)` and `(ε, 1)` equals the product law `(ε, 1/2)`. -/
 theorem two_point_midpoint_measure {ε : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1) :
     ENNReal.ofReal (1 / 2) • (bernoulliBit ε).prod (bernoulliBit 0) +
