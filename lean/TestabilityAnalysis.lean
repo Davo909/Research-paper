@@ -2710,6 +2710,177 @@ theorem dTest_map_le {Ω Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω']
     rw [hgap]
     exact test_gap_le_dTest P Q hcomp (fun x => h0 (T x)) (fun x => h1 (T x)) hintP hintQ
 
+/-! ### Product Bernoulli integrals and the averaged product law -/
+
+/-- A Bernoulli law on the two bits `false` and `true`. -/
+noncomputable def bernoulliBit (p : ℝ) : Measure Bool :=
+  ENNReal.ofReal (1 - p) • Measure.dirac false + ENNReal.ofReal p • Measure.dirac true
+
+/-- Success probability of one bit: `1 - p` at `false` and `p` at `true`. -/
+def bitProb (p : ℝ) : Bool → ℝ
+  | false => 1 - p
+  | true => p
+
+lemma bitProb_nonneg {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (x : Bool) : 0 ≤ bitProb p x := by
+  cases x <;> simp [bitProb] <;> linarith
+
+lemma bernoulliBit_isProbability {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) :
+    IsProbabilityMeasure (bernoulliBit p) := by
+  refine isProbabilityMeasure_iff.mpr ?_
+  simp only [bernoulliBit, add_apply, smul_apply, measure_univ, smul_eq_mul, mul_one]
+  rw [← ENNReal.ofReal_add (sub_nonneg.mpr hp1) hp0]
+  simp
+
+lemma bernoulliBit_singleton {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (x : Bool) :
+    bernoulliBit p {x} = ENNReal.ofReal (bitProb p x) := by
+  cases x <;>
+    simp [bernoulliBit, bitProb, add_apply, smul_apply, Measure.dirac_apply, smul_eq_mul,
+      ENNReal.ofReal_zero]
+
+/-- The integral of a two-bit function against one Bernoulli law. -/
+lemma integral_bernoulliBit {p : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (f : Bool → ℝ) :
+    ∫ x, f x ∂bernoulliBit p = (1 - p) * f false + p * f true := by
+  have hfalse : Integrable f (Measure.dirac false) := integrable_dirac (by simp)
+  have htrue : Integrable f (Measure.dirac true) := integrable_dirac (by simp)
+  have hL : Integrable f (ENNReal.ofReal (1 - p) • Measure.dirac false) :=
+    hfalse.smul_measure ENNReal.ofReal_ne_top
+  have hR : Integrable f (ENNReal.ofReal p • Measure.dirac true) :=
+    htrue.smul_measure ENNReal.ofReal_ne_top
+  rw [bernoulliBit, integral_add_measure hL hR, integral_smul_measure, integral_smul_measure,
+    integral_dirac, integral_dirac, ENNReal.toReal_ofReal (sub_nonneg.mpr hp1),
+    ENNReal.toReal_ofReal hp0, smul_eq_mul, smul_eq_mul]
+
+/-- A `[0,1]`-valued test on the four atoms, read as a function of two bits. -/
+def bitTest (a00 a01 a10 a11 : ℝ) : Bool × Bool → ℝ
+  | (false, false) => a00
+  | (false, true) => a01
+  | (true, false) => a10
+  | (true, true) => a11
+
+/-- The integral of a function of two independent Bernoulli bits is the four-cell sum. -/
+theorem product_bernoulli_integral {p q : ℝ} (hp0 : 0 ≤ p) (hp1 : p ≤ 1)
+    (hq0 : 0 ≤ q) (hq1 : q ≤ 1) (φ : Bool × Bool → ℝ) :
+    ∫ z, φ z ∂(bernoulliBit p).prod (bernoulliBit q) =
+      φ (false, false) * ((1 - p) * (1 - q)) +
+        φ (false, true) * ((1 - p) * q) +
+        φ (true, false) * (p * (1 - q)) +
+        φ (true, true) * (p * q) := by
+  haveI : IsProbabilityMeasure (bernoulliBit p) := bernoulliBit_isProbability hp0 hp1
+  haveI : IsProbabilityMeasure (bernoulliBit q) := bernoulliBit_isProbability hq0 hq1
+  have hmeas : Measurable φ := Measurable.of_discrete
+  let C : ℝ := |φ (false, false)| + |φ (false, true)| + |φ (true, false)| +
+    |φ (true, true)| + 1
+  have hC : ∀ z, ‖φ z‖ ≤ C := by
+    rintro ⟨x, y⟩
+    cases x <;> cases y <;>
+      simp only [Real.norm_eq_abs, C] <;>
+      linarith [abs_nonneg (φ (false, false)), abs_nonneg (φ (false, true)),
+        abs_nonneg (φ (true, false)), abs_nonneg (φ (true, true))]
+  have hint : Integrable φ ((bernoulliBit p).prod (bernoulliBit q)) :=
+    Integrable.of_bound hmeas.aestronglyMeasurable C (ae_of_all _ hC)
+  rw [integral_prod φ hint]
+  have hinner (x : Bool) :
+      ∫ y, φ (x, y) ∂bernoulliBit q = (1 - q) * φ (x, false) + q * φ (x, true) :=
+    integral_bernoulliBit hq0 hq1 (fun y => φ (x, y))
+  simp_rw [hinner]
+  rw [integral_bernoulliBit hp0 hp1 (fun x => (1 - q) * φ (x, false) + q * φ (x, true))]
+  ring
+
+/-- The test distance between two product Bernoulli laws is the four-cell total variation. -/
+theorem dTest_product_bernoulli {p q u v : ℝ}
+    (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (hq0 : 0 ≤ q) (hq1 : q ≤ 1)
+    (hu0 : 0 ≤ u) (hu1 : u ≤ 1) (hv0 : 0 ≤ v) (hv1 : v ≤ 1) :
+    dTest ((bernoulliBit p).prod (bernoulliBit q))
+        ((bernoulliBit u).prod (bernoulliBit v)) =
+      tvBernoulli p q u v := by
+  haveI : IsProbabilityMeasure (bernoulliBit p) := bernoulliBit_isProbability hp0 hp1
+  haveI : IsProbabilityMeasure (bernoulliBit q) := bernoulliBit_isProbability hq0 hq1
+  haveI : IsProbabilityMeasure (bernoulliBit u) := bernoulliBit_isProbability hu0 hu1
+  haveI : IsProbabilityMeasure (bernoulliBit v) := bernoulliBit_isProbability hv0 hv1
+  let P := (bernoulliBit p).prod (bernoulliBit q)
+  let Q := (bernoulliBit u).prod (bernoulliBit v)
+  have hset : testGaps P Q = bernoulliTests p q u v := by
+    ext t
+    constructor
+    · rintro ⟨φ, _, h0, h1, _, _, rfl⟩
+      refine ⟨φ (false, false), φ (false, true), φ (true, false), φ (true, true),
+        h0 _, h1 _, h0 _, h1 _, h0 _, h1 _, h0 _, h1 _, ?_⟩
+      have hP := product_bernoulli_integral hp0 hp1 hq0 hq1 φ
+      have hQ := product_bernoulli_integral hu0 hu1 hv0 hv1 φ
+      simp only [testGap, P, Q] at hP hQ ⊢
+      linarith
+    · rintro ⟨a00, a01, a10, a11, h00, h00', h01, h01', h10, h10', h11, h11', rfl⟩
+      let φ := bitTest a00 a01 a10 a11
+      have h0 : ∀ z, 0 ≤ φ z := by
+        rintro ⟨x, y⟩
+        cases x <;> cases y
+        · simpa [φ, bitTest] using h00
+        · simpa [φ, bitTest] using h01
+        · simpa [φ, bitTest] using h10
+        · simpa [φ, bitTest] using h11
+      have h1φ : ∀ z, φ z ≤ 1 := by
+        rintro ⟨x, y⟩
+        cases x <;> cases y
+        · simpa [φ, bitTest] using h00'
+        · simpa [φ, bitTest] using h01'
+        · simpa [φ, bitTest] using h10'
+        · simpa [φ, bitTest] using h11'
+      have hint (R : Measure (Bool × Bool)) [IsProbabilityMeasure R] : Integrable φ R :=
+        Integrable.of_bound Measurable.of_discrete.aestronglyMeasurable 1
+          (ae_of_all _ fun z => by
+            rw [Real.norm_eq_abs, abs_of_nonneg (h0 z)]
+            exact h1φ z)
+      refine ⟨φ, Measurable.of_discrete, h0, h1φ, hint P, hint Q, ?_⟩
+      have hP := product_bernoulli_integral hp0 hp1 hq0 hq1 φ
+      have hQ := product_bernoulli_integral hu0 hu1 hv0 hv1 φ
+      simp only [φ, bitTest, testGap] at hP hQ ⊢
+      linarith
+  rw [dTest, hset]
+  exact (tvBernoulli_isGreatest p q u v).csSup_eq
+
+/-- The average of the product laws `(ε, 0)` and `(ε, 1)` equals the product law `(ε, 1/2)`. -/
+theorem two_point_midpoint_measure {ε : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1) :
+    ENNReal.ofReal (1 / 2) • (bernoulliBit ε).prod (bernoulliBit 0) +
+        ENNReal.ofReal (1 / 2) • (bernoulliBit ε).prod (bernoulliBit 1) =
+      (bernoulliBit ε).prod (bernoulliBit (1 / 2)) := by
+  haveI : IsProbabilityMeasure (bernoulliBit ε) := bernoulliBit_isProbability hε0 hε1
+  haveI : IsProbabilityMeasure (bernoulliBit (0 : ℝ)) :=
+    bernoulliBit_isProbability (by norm_num) (by norm_num)
+  haveI : IsProbabilityMeasure (bernoulliBit (1 : ℝ)) :=
+    bernoulliBit_isProbability (by norm_num) (by norm_num)
+  haveI : IsProbabilityMeasure (bernoulliBit ((1 : ℝ) / 2)) :=
+    bernoulliBit_isProbability (by norm_num) (by norm_num)
+  refine Measure.ext_of_singleton fun z => ?_
+  rcases z with ⟨x, y⟩
+  have hcell (a b : ℝ) (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
+      ((bernoulliBit a).prod (bernoulliBit b)) {(x, y)} =
+        ENNReal.ofReal (bitProb a x * bitProb b y) := by
+    haveI : IsProbabilityMeasure (bernoulliBit a) := bernoulliBit_isProbability ha0 ha1
+    haveI : IsProbabilityMeasure (bernoulliBit b) := bernoulliBit_isProbability hb0 hb1
+    rw [show ({(x, y)} : Set (Bool × Bool)) = {x} ×ˢ {y} by ext; simp,
+      Measure.prod_prod, bernoulliBit_singleton ha0 ha1 x, bernoulliBit_singleton hb0 hb1 y,
+      ENNReal.ofReal_mul (bitProb_nonneg ha0 ha1 x)]
+  have hhalf0 : 0 ≤ (1 : ℝ) / 2 := by norm_num
+  have hmass0 : 0 ≤ bitProb ε x * bitProb (0 : ℝ) y :=
+    mul_nonneg (bitProb_nonneg hε0 hε1 x) (bitProb_nonneg (by norm_num) (by norm_num) y)
+  have hmass1 : 0 ≤ bitProb ε x * bitProb (1 : ℝ) y :=
+    mul_nonneg (bitProb_nonneg hε0 hε1 x) (bitProb_nonneg (by norm_num) (by norm_num) y)
+  have hsum : (1 / 2) * (bitProb ε x * bitProb (0 : ℝ) y) +
+      (1 / 2) * (bitProb ε x * bitProb (1 : ℝ) y) =
+      bitProb ε x * bitProb ((1 : ℝ) / 2) y := by
+    have hy : (1 / 2) * (bitProb (0 : ℝ) y + bitProb (1 : ℝ) y) = bitProb ((1 : ℝ) / 2) y := by
+      cases y <;> simp [bitProb] <;> ring
+    have hfac : (1 / 2) * (bitProb ε x * bitProb (0 : ℝ) y) +
+        (1 / 2) * (bitProb ε x * bitProb (1 : ℝ) y) =
+        bitProb ε x * ((1 / 2) * (bitProb (0 : ℝ) y + bitProb (1 : ℝ) y)) := by ring
+    rw [hfac, hy]
+  rw [add_apply, smul_apply, smul_apply, smul_eq_mul, smul_eq_mul,
+    hcell ε 0 hε0 hε1 (by norm_num) (by norm_num),
+    hcell ε 1 hε0 hε1 (by norm_num) (by norm_num),
+    hcell ε (1 / 2) hε0 hε1 (by norm_num) (by norm_num),
+    ← ENNReal.ofReal_mul hhalf0, ← ENNReal.ofReal_mul hhalf0, ← ENNReal.ofReal_add
+      (mul_nonneg hhalf0 hmass0) (mul_nonneg hhalf0 hmass1), hsum]
+
 end
 
 end Testability
