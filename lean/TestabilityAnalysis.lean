@@ -4890,6 +4890,232 @@ theorem variance_null_power_le {n : ℕ}
     simpa [H, hprod] using this
   exact contamination_nfold n ε hε0 hε1 hlim (PA.prod PB) H φ hmeas h0 h1 α hnullk
 
+/-! ### Two observations decide a negative variance gap on `{0,1}` -/
+
+/-- `1` when the two bits differ, and `0` otherwise. -/
+def bitDisagree (x y : Bool) : ℝ := if x = y then 0 else 1
+
+lemma bitDisagree_nonneg (x y : Bool) : 0 ≤ bitDisagree x y := by
+  unfold bitDisagree; split_ifs <;> norm_num
+
+lemma bitDisagree_le_one (x y : Bool) : bitDisagree x y ≤ 1 := by
+  unfold bitDisagree; split_ifs <;> norm_num
+
+/-- The law of two independent copies of `Bernoulli(a) ⊗ Bernoulli(b)`. -/
+noncomputable def twoPairLaw (a b : ℝ) : Measure ((Bool × Bool) × (Bool × Bool)) :=
+  ((bernoulliBit a).prod (bernoulliBit b)).prod
+    ((bernoulliBit a).prod (bernoulliBit b))
+
+lemma twoPairLaw_isProbability {a b : ℝ} (ha0 : 0 ≤ a) (ha1 : a ≤ 1)
+    (hb0 : 0 ≤ b) (hb1 : b ≤ 1) : IsProbabilityMeasure (twoPairLaw a b) := by
+  haveI : IsProbabilityMeasure (bernoulliBit a) := bernoulliBit_isProbability ha0 ha1
+  haveI : IsProbabilityMeasure (bernoulliBit b) := bernoulliBit_isProbability hb0 hb1
+  change IsProbabilityMeasure
+    (((bernoulliBit a).prod (bernoulliBit b)).prod
+      ((bernoulliBit a).prod (bernoulliBit b)))
+  infer_instance
+
+/-- `φ = 1/2 + (1/2)(1{B₁ ≠ B₂} − 1{A₁ ≠ A₂})`. -/
+def varianceTwoStat (z : (Bool × Bool) × (Bool × Bool)) : ℝ :=
+  (1 / 2 : ℝ) + (1 / 2) * (bitDisagree z.1.2 z.2.2 - bitDisagree z.1.1 z.2.1)
+
+lemma varianceTwoStat_nonneg (z : (Bool × Bool) × (Bool × Bool)) :
+    0 ≤ varianceTwoStat z := by
+  have hA0 := bitDisagree_nonneg z.1.1 z.2.1
+  have hA1 := bitDisagree_le_one z.1.1 z.2.1
+  have hB0 := bitDisagree_nonneg z.1.2 z.2.2
+  have hB1 := bitDisagree_le_one z.1.2 z.2.2
+  unfold varianceTwoStat
+  linarith
+
+lemma varianceTwoStat_le_one (z : (Bool × Bool) × (Bool × Bool)) :
+    varianceTwoStat z ≤ 1 := by
+  have hA0 := bitDisagree_nonneg z.1.1 z.2.1
+  have hA1 := bitDisagree_le_one z.1.1 z.2.1
+  have hB0 := bitDisagree_nonneg z.1.2 z.2.2
+  have hB1 := bitDisagree_le_one z.1.2 z.2.2
+  unfold varianceTwoStat
+  linarith
+
+lemma varianceTwoStat_measurable : Measurable varianceTwoStat :=
+  Measurable.of_discrete
+
+lemma varianceTwoStat_integrable {a b : ℝ} (ha0 : 0 ≤ a) (ha1 : a ≤ 1)
+    (hb0 : 0 ≤ b) (hb1 : b ≤ 1) : Integrable varianceTwoStat (twoPairLaw a b) := by
+  haveI := twoPairLaw_isProbability ha0 ha1 hb0 hb1
+  exact Integrable.of_bound varianceTwoStat_measurable.aestronglyMeasurable 1
+    (ae_of_all _ fun z => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (varianceTwoStat_nonneg z)]
+      exact varianceTwoStat_le_one z)
+
+/-- The integral of a function of two independent pairs is the sixteen-cell sum. -/
+lemma twoPair_integral {a b : ℝ} (ha0 : 0 ≤ a) (ha1 : a ≤ 1)
+    (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (f : (Bool × Bool) × (Bool × Bool) → ℝ) :
+    ∫ z, f z ∂twoPairLaw a b =
+      ∑ x1 : Bool, ∑ y1 : Bool, ∑ x2 : Bool, ∑ y2 : Bool,
+        bitProb a x1 * bitProb b y1 * bitProb a x2 * bitProb b y2 *
+          f ((x1, y1), (x2, y2)) := by
+  haveI : IsProbabilityMeasure (bernoulliBit a) := bernoulliBit_isProbability ha0 ha1
+  haveI : IsProbabilityMeasure (bernoulliBit b) := bernoulliBit_isProbability hb0 hb1
+  haveI := twoPairLaw_isProbability ha0 ha1 hb0 hb1
+  have hint : Integrable f (twoPairLaw a b) :=
+    (integrableOn_univ).1 (IntegrableOn.of_finite finite_univ)
+  rw [twoPairLaw, integral_prod f hint]
+  have hinner (w : Bool × Bool) :
+      ∫ z, f (w, z) ∂(bernoulliBit a).prod (bernoulliBit b) =
+        ∑ x2 : Bool, ∑ y2 : Bool,
+          bitProb a x2 * bitProb b y2 * f (w, (x2, y2)) := by
+    have hint2 : Integrable (fun z => f (w, z))
+        ((bernoulliBit a).prod (bernoulliBit b)) :=
+      (integrableOn_univ).1 (IntegrableOn.of_finite finite_univ)
+    rw [integral_prod _ hint2]
+    have hy (x : Bool) :
+        ∫ y, f (w, (x, y)) ∂bernoulliBit b =
+          (1 - b) * f (w, (x, false)) + b * f (w, (x, true)) :=
+      integral_bernoulliBit hb0 hb1 (fun y => f (w, (x, y)))
+    simp_rw [hy]
+    rw [integral_bernoulliBit ha0 ha1]
+    simp [bitProb, Fintype.sum_bool]
+    ring
+  simp_rw [hinner]
+  have hintOuter : Integrable
+      (fun w : Bool × Bool =>
+        ∑ x2 : Bool, ∑ y2 : Bool, bitProb a x2 * bitProb b y2 * f (w, (x2, y2)))
+      ((bernoulliBit a).prod (bernoulliBit b)) :=
+    (integrableOn_univ).1 (IntegrableOn.of_finite finite_univ)
+  rw [integral_prod _ hintOuter]
+  have hy (x : Bool) :
+      ∫ y, (∑ x2 : Bool, ∑ y2 : Bool,
+          bitProb a x2 * bitProb b y2 * f ((x, y), (x2, y2))) ∂bernoulliBit b =
+        (1 - b) * (∑ x2 : Bool, ∑ y2 : Bool,
+          bitProb a x2 * bitProb b y2 * f ((x, false), (x2, y2))) +
+          b * (∑ x2 : Bool, ∑ y2 : Bool,
+            bitProb a x2 * bitProb b y2 * f ((x, true), (x2, y2))) :=
+    integral_bernoulliBit hb0 hb1 _
+  simp_rw [hy]
+  rw [integral_bernoulliBit ha0 ha1]
+  simp [bitProb, Fintype.sum_bool]
+  ring
+
+/-- Expectation of the two-observation statistic: `E[φ] = 1/2 − θ`, with
+`θ = a(1−a) − b(1−b)`. -/
+theorem variance_two_expectation {a b : ℝ} (ha0 : 0 ≤ a) (ha1 : a ≤ 1)
+    (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
+    ∫ z, varianceTwoStat z ∂twoPairLaw a b =
+      (1 / 2 : ℝ) - (a * (1 - a) - b * (1 - b)) := by
+  rw [twoPair_integral ha0 ha1 hb0 hb1]
+  simp [varianceTwoStat, bitDisagree, bitProb, Fintype.sum_bool]
+  ring
+
+/-- On the open null `θ > 0`, the statistic has expectation strictly below `1/2`. -/
+theorem variance_two_null_lt {a b : ℝ} (ha0 : 0 ≤ a) (ha1 : a ≤ 1)
+    (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (hθ : 0 < a * (1 - a) - b * (1 - b)) :
+    ∫ z, varianceTwoStat z ∂twoPairLaw a b < 1 / 2 := by
+  rw [variance_two_expectation ha0 ha1 hb0 hb1]
+  linarith
+
+/-- At the one-observation hull point `(0, 1/2)`, two observations give expectation `3/4`. -/
+theorem variance_two_power_three_quarters :
+    ∫ z, varianceTwoStat z ∂twoPairLaw 0 (1 / 2) = 3 / 4 := by
+  rw [variance_two_expectation (by norm_num) (by norm_num) (by norm_num) (by norm_num)]
+  norm_num
+
+/-- Padding the two-observation statistic to level `α`. -/
+noncomputable def varianceTwoPad (α : ℝ) (z : (Bool × Bool) × (Bool × Bool)) : ℝ :=
+  if α ≤ 1 / 2 then (2 * α) * varianceTwoStat z
+  else (2 * α - 1) + (2 - 2 * α) * varianceTwoStat z
+
+lemma varianceTwoPad_nonneg {α : ℝ} (hα0 : 0 < α) (hα1 : α < 1)
+    (z : (Bool × Bool) × (Bool × Bool)) : 0 ≤ varianceTwoPad α z := by
+  have h0 := varianceTwoStat_nonneg z
+  have h1 := varianceTwoStat_le_one z
+  unfold varianceTwoPad
+  split_ifs with hα
+  · exact mul_nonneg (by linarith) h0
+  · have : 0 ≤ 2 - 2 * α := by linarith
+    nlinarith
+
+lemma varianceTwoPad_le_one {α : ℝ} (hα0 : 0 < α) (hα1 : α < 1)
+    (z : (Bool × Bool) × (Bool × Bool)) : varianceTwoPad α z ≤ 1 := by
+  have h0 := varianceTwoStat_nonneg z
+  have h1 := varianceTwoStat_le_one z
+  unfold varianceTwoPad
+  split_ifs with hα
+  · nlinarith
+  · nlinarith
+
+lemma varianceTwoPad_measurable (α : ℝ) : Measurable (varianceTwoPad α) :=
+  Measurable.of_discrete
+
+lemma varianceTwoPad_integrable {α a b : ℝ} (hα0 : 0 < α) (hα1 : α < 1)
+    (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
+    Integrable (varianceTwoPad α) (twoPairLaw a b) := by
+  haveI := twoPairLaw_isProbability ha0 ha1 hb0 hb1
+  exact Integrable.of_bound (varianceTwoPad_measurable α).aestronglyMeasurable 1
+    (ae_of_all _ fun z => by
+      rw [Real.norm_eq_abs, abs_of_nonneg (varianceTwoPad_nonneg hα0 hα1 z)]
+      exact varianceTwoPad_le_one hα0 hα1 z)
+
+lemma varianceTwoPad_expectation {α a b : ℝ} (hα0 : 0 < α) (hα1 : α < 1)
+    (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (hb0 : 0 ≤ b) (hb1 : b ≤ 1) :
+    ∫ z, varianceTwoPad α z ∂twoPairLaw a b =
+      if α ≤ 1 / 2 then (2 * α) * ∫ z, varianceTwoStat z ∂twoPairLaw a b
+      else (2 * α - 1) + (2 - 2 * α) * ∫ z, varianceTwoStat z ∂twoPairLaw a b := by
+  haveI := twoPairLaw_isProbability ha0 ha1 hb0 hb1
+  have hint := varianceTwoStat_integrable ha0 ha1 hb0 hb1
+  unfold varianceTwoPad
+  split_ifs with hα
+  · rw [integral_const_mul]
+  · rw [integral_add (integrable_const _) (hint.const_mul _), integral_const,
+      integral_const_mul]
+    simp
+
+/-- The padded statistic has level at most `α` on `{θ > 0}`. -/
+theorem variance_two_pad_level {α a b : ℝ} (hα0 : 0 < α) (hα1 : α < 1)
+    (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (hθ : 0 < a * (1 - a) - b * (1 - b)) :
+    ∫ z, varianceTwoPad α z ∂twoPairLaw a b ≤ α := by
+  have hexp := variance_two_expectation ha0 ha1 hb0 hb1
+  have hlt : ∫ z, varianceTwoStat z ∂twoPairLaw a b < 1 / 2 := by
+    rw [hexp]; linarith
+  rw [varianceTwoPad_expectation hα0 hα1 ha0 ha1 hb0 hb1]
+  split_ifs with hα
+  · have : (2 * α) * ∫ z, varianceTwoStat z ∂twoPairLaw a b ≤ (2 * α) * (1 / 2) :=
+      mul_le_mul_of_nonneg_left (le_of_lt hlt) (by linarith)
+    linarith
+  · have hcoef : 0 ≤ 2 - 2 * α := by linarith
+    have : (2 - 2 * α) * ∫ z, varianceTwoStat z ∂twoPairLaw a b ≤
+        (2 - 2 * α) * (1 / 2) :=
+      mul_le_mul_of_nonneg_left (le_of_lt hlt) hcoef
+    linarith
+
+/-- If `θ < 0`, the padded statistic has power strictly above `α`. -/
+theorem variance_two_pad_power {α a b : ℝ} (hα0 : 0 < α) (hα1 : α < 1)
+    (ha0 : 0 ≤ a) (ha1 : a ≤ 1) (hb0 : 0 ≤ b) (hb1 : b ≤ 1)
+    (hθ : a * (1 - a) - b * (1 - b) < 0) :
+    α < ∫ z, varianceTwoPad α z ∂twoPairLaw a b := by
+  have hexp := variance_two_expectation ha0 ha1 hb0 hb1
+  have hgt : (1 / 2 : ℝ) < ∫ z, varianceTwoStat z ∂twoPairLaw a b := by
+    rw [hexp]; linarith
+  rw [varianceTwoPad_expectation hα0 hα1 ha0 ha1 hb0 hb1]
+  split_ifs with hα
+  · have : (2 * α) * (1 / 2) < (2 * α) * ∫ z, varianceTwoStat z ∂twoPairLaw a b :=
+      mul_lt_mul_of_pos_left hgt (by linarith)
+    linarith
+  · have hcoef : 0 < 2 - 2 * α := by linarith
+    have : (2 - 2 * α) * (1 / 2) <
+        (2 - 2 * α) * ∫ z, varianceTwoStat z ∂twoPairLaw a b :=
+      mul_lt_mul_of_pos_left hgt hcoef
+    linarith
+
+/-- At `(0, 1/2)`, the padded two-observation test has power strictly above `α`. -/
+theorem variance_two_pad_power_example {α : ℝ} (hα0 : 0 < α) (hα1 : α < 1) :
+    α < ∫ z, varianceTwoPad α z ∂twoPairLaw 0 (1 / 2) :=
+  variance_two_pad_power hα0 hα1 (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num)
+
 end
 
 end Testability
