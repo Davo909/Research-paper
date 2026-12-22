@@ -37,7 +37,7 @@ variance, likelihood-ratio, and hazard arguments are checked here as well.
 -/
 
 open MeasureTheory Measure Set Filter Topology
-open scoped ENNReal
+open scoped ENNReal Pointwise
 
 namespace Testability
 
@@ -464,6 +464,97 @@ theorem stoch_dom_of_ae_le
   rw [map_measureReal_apply hX measurableSet_Iic, map_measureReal_apply hL measurableSet_Iic]
   simpa [measureReal_def] using ENNReal.toReal_mono (measure_ne_top _ _) hsub
 
+lemma quantile_set_bounds (μ : Measure ℝ) [IsProbabilityMeasure μ] {τ : ℝ}
+    (hτ0 : 0 < τ) (hτ1 : τ < 1) :
+    {x | τ ≤ μ.real (Iic x)}.Nonempty ∧ BddBelow {x | τ ≤ μ.real (Iic x)} := by
+  let F : ℝ → ℝ := fun x => μ.real (Iic x)
+  let S : Set ℝ := {x | τ ≤ F x}
+  have hmono : Monotone F := fun a b hab => measureReal_mono (Iic_subset_Iic.mpr hab) (by finiteness)
+  have hne : S.Nonempty := by
+    have htend : Tendsto (fun x : ℝ => μ (Iic x)) atTop (𝓝 (μ univ)) :=
+      tendsto_measure_Iic_atTop (μ := μ)
+    have hreal : Tendsto (fun x : ℝ => (μ (Iic x)).toReal) atTop (𝓝 ((μ univ).toReal)) :=
+      (ENNReal.continuousAt_toReal (measure_ne_top _ _)).tendsto.comp htend
+    have hprob : (μ univ).toReal = 1 := by simp [measure_univ]
+    rw [hprob] at hreal
+    obtain ⟨x, hx⟩ := (hreal.eventually (eventually_gt_nhds hτ1)).exists
+    refine ⟨x, ?_⟩
+    show τ ≤ μ.real (Iic x)
+    rw [measureReal_def]
+    exact hx.le
+  have hbd : BddBelow S := by
+    have hseq := by
+      have hanti : Antitone (fun n : ℕ => Iic (-(n : ℝ))) := by
+        intro a b hab
+        exact Iic_subset_Iic.mpr (neg_le_neg (Nat.cast_le.mpr hab))
+      have := tendsto_measure_iInter_atTop (μ := μ) (s := fun n : ℕ => Iic (-(n : ℝ)))
+        (fun n => measurableSet_Iic.nullMeasurableSet) hanti ⟨0, measure_ne_top _ _⟩
+      simpa [iInter_Iic_neg_empty, measure_empty] using this
+    have hreal : Tendsto (fun n : ℕ => F (-(n : ℝ))) atTop (𝓝 0) := by
+      have hto := tendsto_toReal_ennreal (by simp) hseq
+      simpa [F, measureReal_def, Function.comp_apply] using hto
+    obtain ⟨n, hn⟩ := (hreal.eventually (eventually_lt_nhds hτ0)).exists
+    refine ⟨-(n : ℝ), ?_⟩
+    intro y hy
+    by_contra hy'
+    have hyle : y ≤ -(n : ℝ) := le_of_not_ge hy'
+    exact (lt_of_le_of_lt (hmono hyle) hn).not_ge hy
+  exact ⟨hne, hbd⟩
+
+/-- A pointwise smaller distribution function has a weakly larger quantile. -/
+theorem quantile_mono_of_cdf_le (μ ν : Measure ℝ) [IsProbabilityMeasure μ]
+    [IsProbabilityMeasure ν] {τ : ℝ} (hτ0 : 0 < τ) (hτ1 : τ < 1)
+    (hcdf : ∀ t, ν.real (Iic t) ≤ μ.real (Iic t)) :
+    quantileOf (fun x => μ.real (Iic x)) τ ≤ quantileOf (fun x => ν.real (Iic x)) τ := by
+  have hμ := quantile_set_bounds μ hτ0 hτ1
+  have hν := quantile_set_bounds ν hτ0 hτ1
+  refine csInf_le_csInf hμ.2 hν.1 ?_
+  intro x hx
+  exact le_trans hx (hcdf x)
+
+/-- If `L ≤ X` almost surely, the quantile of `L` is at most the quantile of `X`. -/
+theorem quantile_le_of_ae_le
+    {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (L X : Ω → ℝ) (hL : Measurable L) (hX : Measurable X)
+    (hle : ∀ᵐ ω ∂μ, L ω ≤ X ω) {τ : ℝ} (hτ0 : 0 < τ) (hτ1 : τ < 1) :
+    quantileOf (fun x => (μ.map L).real (Iic x)) τ ≤
+      quantileOf (fun x => (μ.map X).real (Iic x)) τ := by
+  have : IsProbabilityMeasure (μ.map L) := inferInstance
+  have : IsProbabilityMeasure (μ.map X) := inferInstance
+  refine quantile_mono_of_cdf_le (μ.map L) (μ.map X) hτ0 hτ1 ?_
+  intro t
+  exact stoch_dom_of_ae_le μ L X hL hX hle t
+
+/-- Every placement above `L` has quantile at least `c` exactly when `L` does. -/
+theorem quantile_placement_ge
+    {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (L : Ω → ℝ) (hL : Measurable L) {τ c : ℝ} (hτ0 : 0 < τ) (hτ1 : τ < 1) :
+    (∀ X : Ω → ℝ, Measurable X → (∀ᵐ ω ∂μ, L ω ≤ X ω) →
+        c ≤ quantileOf (fun x => (μ.map X).real (Iic x)) τ) ↔
+      c ≤ quantileOf (fun x => (μ.map L).real (Iic x)) τ := by
+  constructor
+  · intro h
+    exact h L hL (Filter.Eventually.of_forall fun _ => le_rfl)
+  · intro hLq X hX hle
+    exact hLq.trans (quantile_le_of_ae_le μ L X hL hX hle hτ0 hτ1)
+
+/-- If `X ≤ U` almost surely, the quantile of `X` is at most the quantile of `U`. -/
+theorem quantile_upper_of_ae_le
+    {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
+    (X U : Ω → ℝ) (hX : Measurable X) (hU : Measurable U)
+    (hle : ∀ᵐ ω ∂μ, X ω ≤ U ω) {τ : ℝ} (hτ0 : 0 < τ) (hτ1 : τ < 1) :
+    quantileOf (fun x => (μ.map X).real (Iic x)) τ ≤
+      quantileOf (fun x => (μ.map U).real (Iic x)) τ :=
+  quantile_le_of_ae_le μ X U hX hU hle hτ0 hτ1
+
+/-- A distribution-function margin strictly below `τ` puts the quantile strictly above `t`. -/
+theorem quantile_gt_of_cdf_margin (μ : Measure ℝ) [IsProbabilityMeasure μ]
+    {τ t δ : ℝ} (hτ0 : 0 < τ) (hτ1 : τ < 1) (hδ : 0 < δ)
+    (hmargin : μ.real (Iic t) ≤ τ - δ) :
+    quantileOf (fun x => μ.real (Iic x)) τ > t := by
+  have hlt : μ.real (Iic t) < τ := by linarith
+  exact (quantile_gt_iff_cdf_lt μ hτ0 hτ1).2 hlt
+
 /-! ### Variance: a far atom reverses a finite robust comparison -/
 
 theorem exists_atom_second_moment_gt (ε K : ℝ) (hε : 0 < ε) : ∃ a : ℝ, ε * a ^ 2 > K := by
@@ -697,6 +788,260 @@ theorem finite_sion_test (p : ι → ℝ) {Y : Set (ι → ℝ)}
     have hmax : gap p ψ μ ≤ gap p φ μ := hsaddle ψ hψ μ hμ
     have hlower : gap p φ μ ≤ gap p φ μ' := hsaddle φ hφ μ' hμ'
     linarith [hψeq]
+
+lemma gap_abs_le_one {p φ μ : ι → ℝ}
+    (hp0 : ∀ i, 0 ≤ p i) (hp1 : ∑ i, p i = 1)
+    (hμ0 : ∀ i, 0 ≤ μ i) (hμ1 : ∑ i, μ i = 1)
+    (hφ : φ ∈ testBox) :
+    |gap p φ μ| ≤ 1 := by
+  have hφb : ∀ i, 0 ≤ φ i ∧ φ i ≤ 1 := by
+    intro i
+    have : φ i ∈ Icc (0 : ℝ) 1 := hφ i trivial
+    simpa using this
+  have hle : gap p φ μ ≤ 1 := by
+    have : gap p φ μ ≤ ∑ i, max (p i - μ i) 0 := gap_le_posPart p φ μ hφ
+    have hsum : ∑ i, max (p i - μ i) 0 ≤ ∑ i, p i := by
+      refine Finset.sum_le_sum fun i _ => ?_
+      have : max (p i - μ i) 0 ≤ p i := max_le (by linarith [hμ0 i]) (hp0 i)
+      exact this
+    linarith
+  have hge : -1 ≤ gap p φ μ := by
+    have hswap : gap μ φ p = -gap p φ μ := by
+      unfold gap
+      simp [mul_sub, Finset.sum_sub_distrib]
+    have : gap μ φ p ≤ 1 := by
+      have hpos : gap μ φ p ≤ ∑ i, max (μ i - p i) 0 := gap_le_posPart μ φ p hφ
+      have hsum : ∑ i, max (μ i - p i) 0 ≤ ∑ i, μ i := by
+        refine Finset.sum_le_sum fun i _ => ?_
+        exact max_le (by linarith [hp0 i]) (hμ0 i)
+      linarith
+    linarith
+  exact abs_le.mpr ⟨hge, hle⟩
+
+/-- On a finite sample space, Sion's minimax equality holds for a convex set of
+mixtures that need not be compact. The test set is the compact box `[0,1]^ι`. -/
+theorem finite_sion_minimax (p : ι → ℝ) {Y : Set (ι → ℝ)}
+    (hYne : Y.Nonempty) (hYconv : Convex ℝ Y)
+    (hp0 : ∀ i, 0 ≤ p i) (hp1 : ∑ i, p i = 1)
+    (hY0 : ∀ μ ∈ Y, ∀ i, 0 ≤ μ i) (hY1 : ∀ μ ∈ Y, ∑ i, μ i = 1) :
+    sInf {t | ∃ φ ∈ testBox, t = sSup {g | ∃ μ ∈ Y, -gap p φ μ = g}} =
+      sSup {t | ∃ μ ∈ Y, t = sInf {g | ∃ φ ∈ testBox, -gap p φ μ = g}} := by
+  let f : (ι → ℝ) → (ι → ℝ) → ℝ := fun φ μ => -gap p φ μ
+  have hfy : ∀ μ ∈ Y, LowerSemicontinuousOn (fun φ => f φ μ) testBox := by
+    intro μ _
+    exact ((continuous_gap_left p μ).neg.continuousOn).lowerSemicontinuousOn
+  have hfy' : ∀ μ ∈ Y, QuasiconvexOn ℝ testBox fun φ => f φ μ := by
+    intro μ _
+    exact ((concaveOn_gap_left p μ testBox_convex).neg).quasiconvexOn
+  have hfx : ∀ φ ∈ testBox, UpperSemicontinuousOn (fun μ => f φ μ) Y := by
+    intro φ _
+    exact (continuous_gap_right p φ).neg.continuousOn.upperSemicontinuousOn
+  have hfx' : ∀ φ ∈ testBox, QuasiconcaveOn ℝ Y fun μ => f φ μ := by
+    intro φ _
+    exact (concaveOn_negGap_right p φ hYconv).quasiconcaveOn
+  have hbound : ∀ φ ∈ testBox, ∀ μ ∈ Y, |f φ μ| ≤ 1 := by
+    intro φ hφ μ hμ
+    simpa [f, abs_neg] using gap_abs_le_one hp0 hp1 (hY0 μ hμ) (hY1 μ hμ) hφ
+  let sup_y : (ι → ℝ) → ℝ := fun φ => sSup {g | ∃ μ ∈ Y, f φ μ = g}
+  let inf_x : (ι → ℝ) → ℝ := fun μ => sInf {g | ∃ φ ∈ testBox, f φ μ = g}
+  have hsup_y : ∀ φ ∈ testBox, IsLUB {g | ∃ μ ∈ Y, f φ μ = g} (sup_y φ) := by
+    intro φ hφ
+    refine isLUB_csSup ?_ ?_
+    · obtain ⟨μ, hμ⟩ := hYne
+      exact ⟨f φ μ, μ, hμ, rfl⟩
+    · refine ⟨1, ?_⟩
+      intro g hg
+      rcases hg with ⟨μ, hμ, rfl⟩
+      exact (abs_le.mp (hbound φ hφ μ hμ)).2
+  have hinf_x : ∀ μ ∈ Y, IsGLB {g | ∃ φ ∈ testBox, f φ μ = g} (inf_x μ) := by
+    intro μ hμ
+    refine isGLB_csInf ?_ ?_
+    · refine ⟨f (fun _ => 0) μ, ?_⟩
+      refine ⟨fun _ => 0, ?_, rfl⟩
+      intro i _
+      simp
+    · refine ⟨-1, ?_⟩
+      intro g hg
+      rcases hg with ⟨φ, hφ, rfl⟩
+      exact (abs_le.mp (hbound φ hφ μ hμ)).1
+  have hsup_ne : {t | ∃ φ ∈ testBox, t = sup_y φ}.Nonempty := by
+    refine ⟨sup_y (fun _ => 0), fun _ => 0, ?_, rfl⟩
+    intro i _
+    simp [testBox]
+  have hsup_bdd : BddBelow {t | ∃ φ ∈ testBox, t = sup_y φ} := by
+    refine ⟨-1, ?_⟩
+    intro t ht
+    rcases ht with ⟨φ, hφ, rfl⟩
+    have hmem : f φ hYne.choose ∈ {g | ∃ μ ∈ Y, f φ μ = g} :=
+      ⟨hYne.choose, hYne.choose_spec, rfl⟩
+    have hle : -1 ≤ f φ hYne.choose := (abs_le.mp (hbound φ hφ _ hYne.choose_spec)).1
+    exact hle.trans (le_csSup ⟨1, by
+      intro g hg
+      rcases hg with ⟨μ, hμ, rfl⟩
+      exact (abs_le.mp (hbound φ hφ μ hμ)).2⟩ hmem)
+  have hinf_ne : {t | ∃ μ ∈ Y, t = inf_x μ}.Nonempty := by
+    obtain ⟨μ, hμ⟩ := hYne
+    exact ⟨inf_x μ, μ, hμ, rfl⟩
+  have hinf_bdd : BddAbove {t | ∃ μ ∈ Y, t = inf_x μ} := by
+    refine ⟨1, ?_⟩
+    intro t ht
+    rcases ht with ⟨μ, hμ, rfl⟩
+    have hzero : (fun _ : ι => (0 : ℝ)) ∈ testBox := by
+      intro i _
+      simp
+    have hmem : f (fun _ => 0) μ ∈ {g | ∃ φ ∈ testBox, f φ μ = g} :=
+      ⟨fun _ => 0, hzero, rfl⟩
+    have hle : f (fun _ => 0) μ ≤ 1 := (abs_le.mp (hbound _ hzero μ hμ)).2
+    exact (csInf_le ⟨-1, by
+      intro g hg
+      rcases hg with ⟨φ, hφ, rfl⟩
+      exact (abs_le.mp (hbound φ hφ μ hμ)).1⟩ hmem).trans hle
+  have hsup_set : {x | ∃ φ ∈ testBox, sup_y φ = x} = {t | ∃ φ ∈ testBox, t = sup_y φ} := by
+    ext t
+    constructor
+    · rintro ⟨φ, hφ, rfl⟩
+      exact ⟨φ, hφ, rfl⟩
+    · rintro ⟨φ, hφ, rfl⟩
+      exact ⟨φ, hφ, rfl⟩
+  have hinf_set : {x | ∃ μ ∈ Y, inf_x μ = x} = {t | ∃ μ ∈ Y, t = inf_x μ} := by
+    ext t
+    constructor
+    · rintro ⟨μ, hμ, rfl⟩
+      exact ⟨μ, hμ, rfl⟩
+    · rintro ⟨μ, hμ, rfl⟩
+      exact ⟨μ, hμ, rfl⟩
+  have hmin := Sion.minimax testBox_nonempty testBox_compact hfy hfy' hYconv hfx hfx'
+    testBox_convex sup_y hsup_y (sInf {t | ∃ φ ∈ testBox, t = sup_y φ})
+    (by simpa [hsup_set] using isGLB_csInf hsup_ne hsup_bdd) inf_x hinf_x
+    (sSup {t | ∃ μ ∈ Y, t = inf_x μ})
+    (by simpa [hinf_set] using isLUB_csSup hinf_ne hinf_bdd)
+  unfold sup_y inf_x f at hmin
+  exact hmin
+
+/-- If the positive-part distance from `p` to a convex set of probability vectors
+has positive infimum, one `[0,1]`-valued test has a strictly positive gap against
+every point of that set. Compactness of the mixture set is not used. -/
+theorem finite_sion_positive_gap (p : ι → ℝ) {Y : Set (ι → ℝ)}
+    (hYne : Y.Nonempty) (hYconv : Convex ℝ Y)
+    (hp0 : ∀ i, 0 ≤ p i) (hp1 : ∑ i, p i = 1)
+    (hY0 : ∀ μ ∈ Y, ∀ i, 0 ≤ μ i) (hY1 : ∀ μ ∈ Y, ∑ i, μ i = 1)
+    (hδ : 0 < sInf {d | ∃ μ ∈ Y, d = ∑ i, max (p i - μ i) 0}) :
+    ∃ φ ∈ testBox, ∀ μ ∈ Y, 0 < gap p φ μ := by
+  have hzero : (fun _ : ι => (0 : ℝ)) ∈ testBox := by
+    intro i _
+    simp [testBox]
+  have hgap_bdd : ∀ φ ∈ testBox, ∀ μ ∈ Y, |gap p φ μ| ≤ 1 :=
+    fun φ hφ μ hμ => gap_abs_le_one hp0 hp1 (hY0 μ hμ) (hY1 μ hμ) hφ
+  have htv : ∀ μ ∈ Y,
+      sSup {g | ∃ φ ∈ testBox, g = gap p φ μ} = ∑ i, max (p i - μ i) 0 := by
+    intro μ hμ
+    apply le_antisymm
+    · refine csSup_le ⟨gap p (fun _ => 0) μ, fun _ => 0, hzero, rfl⟩ ?_
+      intro g hg
+      rcases hg with ⟨φ, hφ, rfl⟩
+      exact gap_le_posPart p φ μ hφ
+    · obtain ⟨φ, hφ, hφeq⟩ := exists_gap_eq_posPart p μ
+      refine le_csSup ⟨1, ?_⟩ ⟨φ, hφ, hφeq.symm⟩
+      intro g hg
+      rcases hg with ⟨ψ, hψ, rfl⟩
+      exact (abs_le.mp (hgap_bdd ψ hψ μ hμ)).2
+  have hneg_inf : ∀ μ ∈ Y,
+      sInf {g | ∃ φ ∈ testBox, -gap p φ μ = g} = -∑ i, max (p i - μ i) 0 := by
+    intro μ hμ
+    let U : Set ℝ := {u | ∃ φ ∈ testBox, u = gap p φ μ}
+    have hU : sSup U = ∑ i, max (p i - μ i) 0 := htv μ hμ
+    have hUne : U.Nonempty := ⟨gap p (fun _ => 0) μ, fun _ => 0, hzero, rfl⟩
+    have hUbdd : BddAbove U := ⟨1, by
+      intro u hu
+      rcases hu with ⟨φ, hφ, rfl⟩
+      exact (abs_le.mp (hgap_bdd φ hφ μ hμ)).2⟩
+    have himg : {g | ∃ φ ∈ testBox, -gap p φ μ = g} = -U := by
+      ext g
+      simp only [Set.mem_neg, U, Set.mem_ofPred_eq]
+      constructor
+      · rintro ⟨φ, hφ, rfl⟩
+        exact ⟨φ, hφ, by ring⟩
+      · rintro ⟨φ, hφ, hg⟩
+        exact ⟨φ, hφ, by linarith⟩
+    rw [himg, Real.sInf_neg, hU]
+  have hneg_sup : ∀ φ ∈ testBox,
+      sSup {g | ∃ μ ∈ Y, -gap p φ μ = g} = -sInf {u | ∃ μ ∈ Y, u = gap p φ μ} := by
+    intro φ hφ
+    let U : Set ℝ := {u | ∃ μ ∈ Y, u = gap p φ μ}
+    have hUne : U.Nonempty := ⟨gap p φ hYne.choose, hYne.choose, hYne.choose_spec, rfl⟩
+    have hUbdd : BddBelow U := ⟨-1, by
+      intro u hu
+      rcases hu with ⟨μ, hμ, rfl⟩
+      exact (abs_le.mp (hgap_bdd φ hφ μ hμ)).1⟩
+    have himg : {g | ∃ μ ∈ Y, -gap p φ μ = g} = -U := by
+      ext g
+      simp only [Set.mem_neg, U, Set.mem_ofPred_eq]
+      constructor
+      · rintro ⟨μ, hμ, rfl⟩
+        exact ⟨μ, hμ, by ring⟩
+      · rintro ⟨μ, hμ, hg⟩
+        exact ⟨μ, hμ, by linarith⟩
+    rw [himg, Real.sSup_neg]
+  have hmin := finite_sion_minimax p hYne hYconv hp0 hp1 hY0 hY1
+  let worst : (ι → ℝ) → ℝ := fun φ => sInf {u | ∃ μ ∈ Y, u = gap p φ μ}
+  have hworst_bdd : ∀ φ ∈ testBox, BddBelow {u | ∃ μ ∈ Y, u = gap p φ μ} := by
+    intro φ hφ
+    exact ⟨-1, by
+      intro u hu
+      rcases hu with ⟨μ, hμ, rfl⟩
+      exact (abs_le.mp (hgap_bdd φ hφ μ hμ)).1⟩
+  have hleft : sInf {t | ∃ φ ∈ testBox, t = sSup {g | ∃ μ ∈ Y, -gap p φ μ = g}} =
+      -sSup {t | ∃ φ ∈ testBox, t = worst φ} := by
+    have hset : {t | ∃ φ ∈ testBox, t = sSup {g | ∃ μ ∈ Y, -gap p φ μ = g}} =
+        -{t | ∃ φ ∈ testBox, t = worst φ} := by
+      ext t
+      constructor
+      · rintro ⟨φ, hφ, rfl⟩
+        simp only [Set.mem_neg, Set.mem_ofPred_eq]
+        refine ⟨φ, hφ, ?_⟩
+        rw [hneg_sup φ hφ]
+        ring
+      · intro ht
+        simp only [Set.mem_neg, Set.mem_ofPred_eq] at ht
+        rcases ht with ⟨φ, hφ, ht⟩
+        refine ⟨φ, hφ, ?_⟩
+        rw [hneg_sup φ hφ]
+        linarith
+    rw [hset, Real.sInf_neg]
+  have hright : sSup {t | ∃ μ ∈ Y, t = sInf {g | ∃ φ ∈ testBox, -gap p φ μ = g}} =
+      -sInf {d | ∃ μ ∈ Y, d = ∑ i, max (p i - μ i) 0} := by
+    have hset : {t | ∃ μ ∈ Y, t = sInf {g | ∃ φ ∈ testBox, -gap p φ μ = g}} =
+        -{d | ∃ μ ∈ Y, d = ∑ i, max (p i - μ i) 0} := by
+      ext t
+      constructor
+      · rintro ⟨μ, hμ, rfl⟩
+        simp only [Set.mem_neg, Set.mem_ofPred_eq]
+        refine ⟨μ, hμ, ?_⟩
+        rw [hneg_inf μ hμ]
+        ring
+      · intro ht
+        simp only [Set.mem_neg, Set.mem_ofPred_eq] at ht
+        rcases ht with ⟨μ, hμ, ht⟩
+        refine ⟨μ, hμ, ?_⟩
+        rw [hneg_inf μ hμ]
+        linarith
+    rw [hset, Real.sSup_neg]
+  have hcommon : sSup {t | ∃ φ ∈ testBox, t = worst φ} =
+      sInf {d | ∃ μ ∈ Y, d = ∑ i, max (p i - μ i) 0} := by
+    have := hmin
+    rw [hleft, hright] at this
+    linarith
+  have hWne : {t | ∃ φ ∈ testBox, t = worst φ}.Nonempty :=
+    ⟨worst (fun _ => 0), fun _ => 0, hzero, rfl⟩
+  have hpos : 0 < sSup {t | ∃ φ ∈ testBox, t = worst φ} := by
+    rwa [hcommon]
+  obtain ⟨w, hw, hwpos⟩ := exists_lt_of_lt_csSup hWne hpos
+  rcases hw with ⟨φ, hφ, rfl⟩
+  refine ⟨φ, hφ, ?_⟩
+  intro μ hμ
+  have hmem : gap p φ μ ∈ {u | ∃ ν ∈ Y, u = gap p φ ν} := ⟨μ, hμ, rfl⟩
+  have := csInf_le (hworst_bdd φ hφ) hmem
+  exact hwpos.trans_le this
 
 /-! ### The product-law constant κ(δ)
 
@@ -2070,6 +2415,53 @@ theorem abs_test_gap_le {Ω : Type*} [MeasurableSpace Ω] (P Q : Measure Ω)
   rw [habs]
   exact max_le hpos (by linarith)
 
+/-- The indicator of `{L ≤ t}` separates a distribution-function margin from the opposite strict inequality. -/
+theorem cdf_margin_indicator_gap {Ω : Type*} [MeasurableSpace Ω]
+    (P Q : Measure Ω) [IsProbabilityMeasure P] [IsProbabilityMeasure Q]
+    (L : Ω → ℝ) (hL : Measurable L) {τ δ t : ℝ} (hδ : 0 < δ)
+    (hP : P.real (L ⁻¹' Iic t) ≤ τ - δ) (hQ : τ < Q.real (L ⁻¹' Iic t)) :
+    δ < dTest P Q := by
+  let φ : Ω → ℝ := fun ω => if L ω ≤ t then (1 : ℝ) else 0
+  have hset : MeasurableSet (L ⁻¹' Iic t) := hL measurableSet_Iic
+  have hφ : φ = (L ⁻¹' Iic t).indicator (fun _ => (1 : ℝ)) := by
+    ext ω
+    by_cases h : L ω ≤ t <;> simp [φ, Set.indicator, h]
+  have hmeas : Measurable φ := by
+    rw [hφ]
+    exact measurable_const.indicator hset
+  have h0 : ∀ ω, 0 ≤ φ ω := by
+    intro ω
+    by_cases h : L ω ≤ t <;> simp [φ, h]
+  have h1 : ∀ ω, φ ω ≤ 1 := by
+    intro ω
+    by_cases h : L ω ≤ t <;> simp [φ, h]
+  have hintP : Integrable φ P :=
+    (integrable_const (1 : ℝ)).mono' hmeas.aestronglyMeasurable
+      (Filter.Eventually.of_forall fun ω => by
+        have h0ω := h0 ω
+        have h1ω := h1 ω
+        simp only [Real.norm_eq_abs, abs_of_nonneg h0ω]
+        exact h1ω)
+  have hintQ : Integrable φ Q :=
+    (integrable_const (1 : ℝ)).mono' hmeas.aestronglyMeasurable
+      (Filter.Eventually.of_forall fun ω => by
+        have h0ω := h0 ω
+        have h1ω := h1 ω
+        simp only [Real.norm_eq_abs, abs_of_nonneg h0ω]
+        exact h1ω)
+  have hφP : ∫ ω, φ ω ∂P = P.real (L ⁻¹' Iic t) := by
+    rw [hφ, integral_indicator_const (1 : ℝ) hset]
+    simp [measureReal_def]
+  have hφQ : ∫ ω, φ ω ∂Q = Q.real (L ⁻¹' Iic t) := by
+    rw [hφ, integral_indicator_const (1 : ℝ) hset]
+    simp [measureReal_def]
+  have hgap : δ < |∫ ω, φ ω ∂P - ∫ ω, φ ω ∂Q| := by
+    rw [hφP, hφQ, abs_sub_comm]
+    have : δ < Q.real (L ⁻¹' Iic t) - P.real (L ⁻¹' Iic t) := by linarith
+    rwa [abs_of_pos (lt_trans hδ this)]
+  have hle := abs_test_gap_le P Q hmeas h0 h1 hintP hintQ
+  linarith
+
 /-- If the tested expectations approach within a vanishing Lipschitz bound, the limit stays below the null level. -/
 theorem power_le_of_lipschitz_approx (eP α : ℝ) (e d : ℕ → ℝ)
     (hnull : ∀ n, e n ≤ α) (hgap : ∀ n, |eP - e n| ≤ d n)
@@ -3097,7 +3489,7 @@ theorem null_tail_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
   have hsub : {ω | 1 / 2 + δ / 4 < avg ω} ⊆
       {ω | δ / 4 ≤ |avg ω - μn[avg]|} := by
     intro ω hω
-    simp only [Set.mem_setOf_eq] at hω ⊢
+    simp only [Set.mem_ofPred_eq] at hω ⊢
     have hstrict : δ / 4 < avg ω - μn[avg] := by
       linarith [hmean, hω, hmean_avg]
     have hpos : 0 ≤ avg ω - μn[avg] := by linarith
@@ -3129,7 +3521,7 @@ theorem margin_tail_le {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω}
   have hsub : {ω | avg ω ≤ 1 / 2 + δ / 4} ⊆
       {ω | δ / 4 ≤ |avg ω - μn[avg]|} := by
     intro ω hω
-    simp only [Set.mem_setOf_eq] at hω ⊢
+    simp only [Set.mem_ofPred_eq] at hω ⊢
     have hgap : δ / 4 ≤ μn[avg] - avg ω := by
       linarith [hmean, hω, hmean_avg]
     have hpos : 0 ≤ μn[avg] - avg ω := by linarith
@@ -3313,6 +3705,1190 @@ theorem bounded_integral_gap_le_one {Ω : Type*} [MeasurableSpace Ω]
     have := integral_mono_ae hφν hint1 h1ν
     simpa [integral_const, measureReal_def, IsProbabilityMeasure.measure_univ] using this
   linarith
+
+end
+
+/-! ### The hull distance η(δ) -/
+
+noncomputable section
+
+/-- Masses of the four cells `(0,0)`, `(0,1)`, `(1,0)`, `(1,1)`. -/
+abbrev CellMass := ℝ × ℝ × ℝ × ℝ
+
+def cellMass (p q : ℝ) : CellMass :=
+  ((1 - p) * (1 - q), (1 - p) * q, p * (1 - q), p * q)
+
+def cellTV (μ ν : CellMass) : ℝ :=
+  tvAtoms μ.1 μ.2.1 μ.2.2.1 μ.2.2.2 ν.1 ν.2.1 ν.2.2.1 ν.2.2.2
+
+/-- Expectation of the folded statistic `(J - I + 1) / 2`. -/
+def foldExpect (μ : CellMass) : ℝ :=
+  μ.1 / 2 + μ.2.1 + μ.2.2.2 / 2
+
+def cell01 (μ : CellMass) : ℝ := μ.2.1
+
+def marginCells (δ : ℝ) : Set CellMass :=
+  {μ | ∃ p q : ℝ, 0 ≤ p ∧ p ≤ 1 ∧ 0 ≤ q ∧ q ≤ 1 ∧ p + δ ≤ q ∧ μ = cellMass p q}
+
+def closedNullCells : Set CellMass :=
+  {μ | ∃ u v : ℝ, 0 ≤ u ∧ u ≤ 1 ∧ 0 ≤ v ∧ v ≤ 1 ∧ v ≤ u ∧ μ = cellMass u v}
+
+lemma foldExpect_add (μ ν : CellMass) :
+    foldExpect (μ + ν) = foldExpect μ + foldExpect ν := by
+  rcases μ with ⟨a, b, c, d⟩
+  rcases ν with ⟨a', b', c', d'⟩
+  simp [foldExpect]
+  ring
+
+lemma foldExpect_smul (r : ℝ) (μ : CellMass) :
+    foldExpect (r • μ) = r * foldExpect μ := by
+  rcases μ with ⟨a, b, c, d⟩
+  simp [foldExpect]
+  ring
+
+lemma foldExpect_sum {ι : Type*} (t : Finset ι) (z : ι → CellMass) :
+    foldExpect (∑ i ∈ t, z i) = ∑ i ∈ t, foldExpect (z i) := by
+  classical
+  induction t using Finset.induction_on with
+  | empty => simp [foldExpect]
+  | insert i t hi ih =>
+    rw [Finset.sum_insert hi, Finset.sum_insert hi, foldExpect_add, ih]
+
+lemma cell01_add (μ ν : CellMass) : cell01 (μ + ν) = cell01 μ + cell01 ν := by
+  rcases μ with ⟨a, b, c, d⟩
+  rcases ν with ⟨a', b', c', d'⟩
+  simp [cell01]
+
+lemma cell01_smul (r : ℝ) (μ : CellMass) : cell01 (r • μ) = r * cell01 μ := by
+  rcases μ with ⟨a, b, c, d⟩
+  simp [cell01]
+
+lemma cell01_sum {ι : Type*} (t : Finset ι) (z : ι → CellMass) :
+    cell01 (∑ i ∈ t, z i) = ∑ i ∈ t, cell01 (z i) := by
+  classical
+  induction t using Finset.induction_on with
+  | empty => simp [cell01]
+  | insert i t hi ih =>
+    rw [Finset.sum_insert hi, Finset.sum_insert hi, cell01_add, ih]
+
+lemma foldExpect_cellMass (p q : ℝ) :
+    foldExpect (cellMass p q) = (1 + q - p) / 2 := by
+  simp [foldExpect, cellMass]
+  ring
+
+lemma cell01_cellMass (p q : ℝ) : cell01 (cellMass p q) = (1 - p) * q := by
+  simp [cell01, cellMass]
+
+lemma fold_ge_of_mem_convexHull {s : Set CellMass} {c : ℝ}
+    (hs : ∀ μ ∈ s, c ≤ foldExpect μ) {μ : CellMass}
+    (hμ : μ ∈ convexHull ℝ s) : c ≤ foldExpect μ := by
+  obtain ⟨ι, _, w, z, hw0, hw1, hz, hsum⟩ := mem_convexHull_iff_exists_fintype.mp hμ
+  have hlin : foldExpect μ = ∑ i, w i * foldExpect (z i) := by
+    rw [← hsum, foldExpect_sum]
+    exact Finset.sum_congr rfl fun i _ => foldExpect_smul (w i) (z i)
+  have hle : ∑ i, w i * c ≤ ∑ i, w i * foldExpect (z i) :=
+    Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (hs (z i) (hz i)) (hw0 i)
+  have hc : ∑ i, w i * c = c := by
+    rw [← Finset.sum_mul, hw1, one_mul]
+  linarith
+
+lemma fold_le_of_mem_convexHull {s : Set CellMass} {c : ℝ}
+    (hs : ∀ μ ∈ s, foldExpect μ ≤ c) {μ : CellMass}
+    (hμ : μ ∈ convexHull ℝ s) : foldExpect μ ≤ c := by
+  obtain ⟨ι, _, w, z, hw0, hw1, hz, hsum⟩ := mem_convexHull_iff_exists_fintype.mp hμ
+  have hlin : foldExpect μ = ∑ i, w i * foldExpect (z i) := by
+    rw [← hsum, foldExpect_sum]
+    exact Finset.sum_congr rfl fun i _ => foldExpect_smul (w i) (z i)
+  have hle : ∑ i, w i * foldExpect (z i) ≤ ∑ i, w i * c :=
+    Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (hs (z i) (hz i)) (hw0 i)
+  have hc : ∑ i, w i * c = c := by
+    rw [← Finset.sum_mul, hw1, one_mul]
+  linarith
+
+lemma cell01_ge_of_mem_convexHull {s : Set CellMass} {c : ℝ}
+    (hs : ∀ μ ∈ s, c ≤ cell01 μ) {μ : CellMass}
+    (hμ : μ ∈ convexHull ℝ s) : c ≤ cell01 μ := by
+  obtain ⟨ι, _, w, z, hw0, hw1, hz, hsum⟩ := mem_convexHull_iff_exists_fintype.mp hμ
+  have hlin : cell01 μ = ∑ i, w i * cell01 (z i) := by
+    rw [← hsum, cell01_sum]
+    exact Finset.sum_congr rfl fun i _ => cell01_smul (w i) (z i)
+  have hle : ∑ i, w i * c ≤ ∑ i, w i * cell01 (z i) :=
+    Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (hs (z i) (hz i)) (hw0 i)
+  have hc : ∑ i, w i * c = c := by
+    rw [← Finset.sum_mul, hw1, one_mul]
+  linarith
+
+lemma cell01_le_of_mem_convexHull {s : Set CellMass} {c : ℝ}
+    (hs : ∀ μ ∈ s, cell01 μ ≤ c) {μ : CellMass}
+    (hμ : μ ∈ convexHull ℝ s) : cell01 μ ≤ c := by
+  obtain ⟨ι, _, w, z, hw0, hw1, hz, hsum⟩ := mem_convexHull_iff_exists_fintype.mp hμ
+  have hlin : cell01 μ = ∑ i, w i * cell01 (z i) := by
+    rw [← hsum, cell01_sum]
+    exact Finset.sum_congr rfl fun i _ => cell01_smul (w i) (z i)
+  have hle : ∑ i, w i * cell01 (z i) ≤ ∑ i, w i * c :=
+    Finset.sum_le_sum fun i _ => mul_le_mul_of_nonneg_left (hs (z i) (hz i)) (hw0 i)
+  have hc : ∑ i, w i * c = c := by
+    rw [← Finset.sum_mul, hw1, one_mul]
+  linarith
+
+lemma continuous_foldExpect : Continuous foldExpect := by
+  unfold foldExpect
+  fun_prop
+
+lemma continuous_cell01 : Continuous cell01 := by
+  unfold cell01
+  fun_prop
+
+lemma continuous_cellTV_left (ν : CellMass) : Continuous fun μ => cellTV μ ν := by
+  unfold cellTV tvAtoms
+  fun_prop
+
+lemma continuous_cellTV_right (μ : CellMass) : Continuous fun ν => cellTV μ ν := by
+  unfold cellTV tvAtoms
+  fun_prop
+
+lemma fold_gap_le_cellTV (μ ν : CellMass) :
+    foldExpect μ - foldExpect ν ≤ cellTV μ ν := by
+  have hgap : atomGap (1 / 2) 1 0 (1 / 2)
+      μ.1 μ.2.1 μ.2.2.1 μ.2.2.2 ν.1 ν.2.1 ν.2.2.1 ν.2.2.2 =
+      foldExpect μ - foldExpect ν := by
+    simp [atomGap, foldExpect]
+    ring
+  have hle := atomGap_le_tv (φ00 := (1 / 2 : ℝ)) (φ01 := 1) (φ10 := 0) (φ11 := (1 / 2 : ℝ))
+    (a00 := μ.1) (a01 := μ.2.1) (a10 := μ.2.2.1) (a11 := μ.2.2.2)
+    (b00 := ν.1) (b01 := ν.2.1) (b10 := ν.2.2.1) (b11 := ν.2.2.2)
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  rw [hgap] at hle
+  simpa [cellTV] using hle
+
+lemma cell01_gap_le_cellTV (μ ν : CellMass) :
+    cell01 μ - cell01 ν ≤ cellTV μ ν := by
+  have hgap : atomGap 0 1 0 0
+      μ.1 μ.2.1 μ.2.2.1 μ.2.2.2 ν.1 ν.2.1 ν.2.2.1 ν.2.2.2 =
+      cell01 μ - cell01 ν := by
+    simp [atomGap, cell01]
+  have hle := atomGap_le_tv (φ00 := (0 : ℝ)) (φ01 := 1) (φ10 := 0) (φ11 := 0)
+    (a00 := μ.1) (a01 := μ.2.1) (a10 := μ.2.2.1) (a11 := μ.2.2.2)
+    (b00 := ν.1) (b01 := ν.2.1) (b10 := ν.2.2.1) (b11 := ν.2.2.2)
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+    (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+  rw [hgap] at hle
+  simpa [cellTV] using hle
+
+lemma margin_fold_ge {δ : ℝ} {μ : CellMass} (hμ : μ ∈ marginCells δ) :
+    (1 + δ) / 2 ≤ foldExpect μ := by
+  rcases hμ with ⟨p, q, _, _, _, _, hpq, rfl⟩
+  rw [foldExpect_cellMass]
+  linarith
+
+lemma null_fold_le {μ : CellMass} (hμ : μ ∈ closedNullCells) :
+    foldExpect μ ≤ 1 / 2 := by
+  rcases hμ with ⟨u, v, _, _, _, _, hvu, rfl⟩
+  rw [foldExpect_cellMass]
+  linarith
+
+lemma margin_cell01_ge {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ ≤ 1) {μ : CellMass}
+    (hμ : μ ∈ marginCells δ) : δ ≤ cell01 μ := by
+  rcases hμ with ⟨p, q, hp0, _, _, hq1, hpq, rfl⟩
+  rw [cell01_cellMass]
+  have hp1 : p ≤ 1 - δ := by linarith
+  have hquad : δ ≤ (1 - p) * (p + δ) := by
+    have : (1 - p) * (p + δ) - δ = p * (1 - δ - p) := by ring
+    have hpδ : 0 ≤ 1 - δ - p := by linarith
+    nlinarith
+  have hq : p + δ ≤ q := hpq
+  have hmul : (1 - p) * (p + δ) ≤ (1 - p) * q :=
+    mul_le_mul_of_nonneg_left hq (by linarith)
+  linarith
+
+lemma null_cell01_le {μ : CellMass} (hμ : μ ∈ closedNullCells) :
+    cell01 μ ≤ 1 / 4 := by
+  rcases hμ with ⟨u, v, hu0, hu1, _, _, hvu, rfl⟩
+  rw [cell01_cellMass]
+  have hle : (1 - u) * v ≤ (1 - u) * u :=
+    mul_le_mul_of_nonneg_left hvu (by linarith)
+  have hbern : (1 - u) * u ≤ 1 / 4 := by
+    nlinarith [sq_nonneg (u - 1 / 2)]
+  linarith
+
+lemma fold_ge_margin_hull {δ : ℝ} {μ : CellMass}
+    (hμ : μ ∈ convexHull ℝ (marginCells δ)) :
+    (1 + δ) / 2 ≤ foldExpect μ :=
+  fold_ge_of_mem_convexHull (fun _ h => margin_fold_ge h) hμ
+
+lemma fold_le_null_hull {μ : CellMass}
+    (hμ : μ ∈ convexHull ℝ closedNullCells) :
+    foldExpect μ ≤ 1 / 2 :=
+  fold_le_of_mem_convexHull (fun _ h => null_fold_le h) hμ
+
+lemma cell01_ge_margin_hull {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ ≤ 1) {μ : CellMass}
+    (hμ : μ ∈ convexHull ℝ (marginCells δ)) : δ ≤ cell01 μ :=
+  cell01_ge_of_mem_convexHull (fun _ h => margin_cell01_ge hδ0 hδ1 h) hμ
+
+lemma cell01_le_null_hull {μ : CellMass}
+    (hμ : μ ∈ convexHull ℝ closedNullCells) : cell01 μ ≤ 1 / 4 :=
+  cell01_le_of_mem_convexHull (fun _ h => null_cell01_le h) hμ
+
+lemma fold_ge_closed_margin {δ : ℝ} {μ : CellMass}
+    (hμ : μ ∈ closure (convexHull ℝ (marginCells δ))) :
+    (1 + δ) / 2 ≤ foldExpect μ := by
+  have hclosed : IsClosed {ν : CellMass | (1 + δ) / 2 ≤ foldExpect ν} :=
+    isClosed_Ici.preimage continuous_foldExpect
+  have hsub : convexHull ℝ (marginCells δ) ⊆ {ν | (1 + δ) / 2 ≤ foldExpect ν} :=
+    fun _ h => fold_ge_margin_hull h
+  exact (closure_minimal hsub hclosed) hμ
+
+lemma fold_le_closed_null {μ : CellMass}
+    (hμ : μ ∈ closure (convexHull ℝ closedNullCells)) :
+    foldExpect μ ≤ 1 / 2 := by
+  have hclosed : IsClosed {ν : CellMass | foldExpect ν ≤ 1 / 2} :=
+    isClosed_Iic.preimage continuous_foldExpect
+  have hsub : convexHull ℝ closedNullCells ⊆ {ν | foldExpect ν ≤ 1 / 2} :=
+    fun _ h => fold_le_null_hull h
+  exact (closure_minimal hsub hclosed) hμ
+
+lemma cell01_ge_closed_margin {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ ≤ 1) {μ : CellMass}
+    (hμ : μ ∈ closure (convexHull ℝ (marginCells δ))) : δ ≤ cell01 μ := by
+  have hclosed : IsClosed {ν : CellMass | δ ≤ cell01 ν} :=
+    isClosed_Ici.preimage continuous_cell01
+  have hsub : convexHull ℝ (marginCells δ) ⊆ {ν | δ ≤ cell01 ν} :=
+    fun _ h => cell01_ge_margin_hull hδ0 hδ1 h
+  exact (closure_minimal hsub hclosed) hμ
+
+lemma cell01_le_closed_null {μ : CellMass}
+    (hμ : μ ∈ closure (convexHull ℝ closedNullCells)) : cell01 μ ≤ 1 / 4 := by
+  have hclosed : IsClosed {ν : CellMass | cell01 ν ≤ 1 / 4} :=
+    isClosed_Iic.preimage continuous_cell01
+  have hsub : convexHull ℝ closedNullCells ⊆ {ν | cell01 ν ≤ 1 / 4} :=
+    fun _ h => cell01_le_null_hull h
+  exact (closure_minimal hsub hclosed) hμ
+
+/-- Every pair of laws in the two closed convex hulls is at least `δ / 2` apart. -/
+theorem hull_tv_ge_half {δ : ℝ} {μ ν : CellMass}
+    (hμ : μ ∈ closure (convexHull ℝ (marginCells δ)))
+    (hν : ν ∈ closure (convexHull ℝ closedNullCells)) :
+    δ / 2 ≤ cellTV μ ν := by
+  have hgap : δ / 2 ≤ foldExpect μ - foldExpect ν := by
+    have := fold_ge_closed_margin hμ
+    have := fold_le_closed_null hν
+    linarith
+  exact le_trans hgap (fold_gap_le_cellTV μ ν)
+
+/-- When the margin is at least `1 / 4`, the cell `(0,1)` separates the hulls by `δ - 1 / 4`. -/
+theorem hull_tv_ge_cell {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ ≤ 1) {μ ν : CellMass}
+    (hμ : μ ∈ closure (convexHull ℝ (marginCells δ)))
+    (hν : ν ∈ closure (convexHull ℝ closedNullCells)) :
+    δ - 1 / 4 ≤ cellTV μ ν := by
+  have hgap : δ - 1 / 4 ≤ cell01 μ - cell01 ν := by
+    have := cell01_ge_closed_margin hδ0 hδ1 hμ
+    have := cell01_le_closed_null hν
+    linarith
+  exact le_trans hgap (cell01_gap_le_cellTV μ ν)
+
+theorem hull_tv_ge_eta {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ ≤ 1) {μ ν : CellMass}
+    (hμ : μ ∈ closure (convexHull ℝ (marginCells δ)))
+    (hν : ν ∈ closure (convexHull ℝ closedNullCells)) :
+    eta δ ≤ cellTV μ ν := by
+  unfold eta
+  refine max_le (hull_tv_ge_half hμ hν) ?_
+  by_cases hδ : (1 : ℝ) / 4 ≤ δ
+  · exact hull_tv_ge_cell hδ0 hδ1 hμ hν
+  · have : δ - 1 / 4 ≤ 0 := by linarith
+    have htv : 0 ≤ cellTV μ ν := by
+      unfold cellTV tvAtoms
+      positivity
+    linarith
+
+def marginAverage (δ : ℝ) : CellMass :=
+  (1 / 2 : ℝ) • cellMass 0 δ + (1 / 2 : ℝ) • cellMass (1 - δ) 1
+
+lemma marginAverage_eq (δ : ℝ) :
+    marginAverage δ = ((1 - δ) / 2, δ, 0, (1 - δ) / 2) := by
+  ext <;> simp [marginAverage, cellMass] <;> ring
+
+lemma marginAverage_mem_hull {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ1 : δ ≤ 1) :
+    marginAverage δ ∈ convexHull ℝ (marginCells δ) := by
+  have h0 : cellMass 0 δ ∈ marginCells δ :=
+    ⟨0, δ, le_rfl, by linarith, hδ0, hδ1, by linarith, rfl⟩
+  have h1 : cellMass (1 - δ) 1 ∈ marginCells δ :=
+    ⟨1 - δ, 1, by linarith, by linarith, by norm_num, le_rfl, by linarith, rfl⟩
+  refine mem_convexHull_of_exists_fintype (ι := Fin 2)
+    (fun i => if i = 0 then (1 / 2 : ℝ) else 1 / 2)
+    (fun i => if i = 0 then cellMass 0 δ else cellMass (1 - δ) 1)
+    ?_ ?_ ?_ ?_
+  · intro i; split_ifs <;> norm_num
+  · simp [Fin.sum_univ_two]
+  · intro i; split_ifs <;> assumption
+  · simp [marginAverage, Fin.sum_univ_two]
+
+lemma fair_mem_null : cellMass (1 / 2) (1 / 2) ∈ closedNullCells :=
+  ⟨1 / 2, 1 / 2, by norm_num, by norm_num, by norm_num, by norm_num, le_rfl, rfl⟩
+
+theorem marginAverage_fair_tv {δ : ℝ} (hδ : (1 : ℝ) / 2 ≤ δ) (_hδ1 : δ ≤ 1) :
+    cellTV (marginAverage δ) (cellMass (1 / 2) (1 / 2)) = δ - 1 / 4 := by
+  have hfair : cellMass (1 / 2) (1 / 2) = ((1 : ℝ) / 4, 1 / 4, 1 / 4, 1 / 4) := by
+    ext <;> simp [cellMass] <;> ring
+  rw [marginAverage_eq, hfair]
+  unfold cellTV tvAtoms
+  have h00 : (1 - δ) / 2 - 4⁻¹ ≤ 0 := by norm_num; linarith
+  have h01 : 0 ≤ δ - 4⁻¹ := by norm_num; linarith
+  have h10 : (0 : ℝ) - 4⁻¹ ≤ 0 := by norm_num
+  have h11 : (1 - δ) / 2 - 4⁻¹ ≤ 0 := by norm_num; linarith
+  simp [max_eq_right h00, max_eq_left h01, max_eq_right h10, max_eq_right h11]
+
+def hullRadius (δ : ℝ) : ℝ := Real.sqrt (1 - 2 * δ) / 2
+
+def diagonalAverage (δ : ℝ) : CellMass :=
+  (1 / 2 : ℝ) • cellMass (1 / 2 + hullRadius δ) (1 / 2 + hullRadius δ) +
+    (1 / 2 : ℝ) • cellMass (1 / 2 - hullRadius δ) (1 / 2 - hullRadius δ)
+
+lemma hullRadius_nonneg {δ : ℝ} : 0 ≤ hullRadius δ :=
+  div_nonneg (Real.sqrt_nonneg _) (by norm_num)
+
+lemma hullRadius_le_half {δ : ℝ} (hδ : δ ≤ 1 / 2) (hδ0 : 0 ≤ δ) :
+    hullRadius δ ≤ 1 / 2 := by
+  unfold hullRadius
+  have hrad : 1 - 2 * δ ≤ 1 := by linarith
+  have hsqrt : Real.sqrt (1 - 2 * δ) ≤ Real.sqrt 1 := Real.sqrt_le_sqrt hrad
+  rw [Real.sqrt_one] at hsqrt
+  linarith
+
+lemma hullRadius_sq {δ : ℝ} (hδ : δ ≤ 1 / 2) :
+    hullRadius δ ^ 2 = (1 - 2 * δ) / 4 := by
+  unfold hullRadius
+  have hnonneg : 0 ≤ 1 - 2 * δ := by linarith
+  field_simp
+  rw [Real.sq_sqrt hnonneg]
+  ring
+
+lemma diagonal_bounds {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ : δ ≤ 1 / 2) :
+    0 ≤ 1 / 2 - hullRadius δ ∧ 1 / 2 + hullRadius δ ≤ 1 := by
+  have hle := hullRadius_le_half hδ hδ0
+  have h0 := hullRadius_nonneg (δ := δ)
+  constructor <;> linarith
+
+lemma diagonalAverage_mem_hull {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ : δ ≤ 1 / 2) :
+    diagonalAverage δ ∈ convexHull ℝ closedNullCells := by
+  obtain ⟨hlo, hhi⟩ := diagonal_bounds hδ0 hδ
+  have hplus : cellMass (1 / 2 + hullRadius δ) (1 / 2 + hullRadius δ) ∈ closedNullCells :=
+    ⟨_, _, by linarith [hullRadius_nonneg (δ := δ)], hhi,
+      by linarith [hullRadius_nonneg (δ := δ)], hhi, le_rfl, rfl⟩
+  have hminus : cellMass (1 / 2 - hullRadius δ) (1 / 2 - hullRadius δ) ∈ closedNullCells :=
+    ⟨_, _, hlo, by linarith [hullRadius_nonneg (δ := δ)],
+      hlo, by linarith [hullRadius_nonneg (δ := δ)], le_rfl, rfl⟩
+  refine mem_convexHull_of_exists_fintype (ι := Fin 2)
+    (fun i => if i = 0 then (1 / 2 : ℝ) else 1 / 2)
+    (fun i => if i = 0 then
+      cellMass (1 / 2 + hullRadius δ) (1 / 2 + hullRadius δ)
+      else cellMass (1 / 2 - hullRadius δ) (1 / 2 - hullRadius δ))
+    ?_ ?_ ?_ ?_
+  · intro i; split_ifs <;> norm_num
+  · simp [Fin.sum_univ_two]
+  · intro i; split_ifs <;> assumption
+  · simp [diagonalAverage, Fin.sum_univ_two]
+
+lemma diagonalAverage_eq {δ : ℝ} (hδ : δ ≤ 1 / 2) :
+    diagonalAverage δ = ((1 - δ) / 2, δ / 2, δ / 2, (1 - δ) / 2) := by
+  set a := hullRadius δ
+  have ha2 : a ^ 2 = (1 - 2 * δ) / 4 := hullRadius_sq hδ
+  simp [diagonalAverage, cellMass, a]
+  constructor
+  · nlinarith [ha2]
+  · constructor
+    · nlinarith [ha2]
+    · constructor
+      · nlinarith [ha2]
+      · nlinarith [ha2]
+
+theorem marginAverage_diagonal_tv {δ : ℝ} (hδ0 : 0 ≤ δ) (hδ : δ ≤ 1 / 2) :
+    cellTV (marginAverage δ) (diagonalAverage δ) = δ / 2 := by
+  rw [marginAverage_eq, diagonalAverage_eq hδ]
+  unfold cellTV tvAtoms
+  have h00 : ((1 - δ) / 2 - (1 - δ) / 2 : ℝ) ≤ 0 := by linarith
+  have h01 : 0 ≤ δ - δ / 2 := by linarith
+  have h10 : -(δ / 2) ≤ 0 := by linarith
+  have h11 : ((1 - δ) / 2 - (1 - δ) / 2 : ℝ) ≤ 0 := by linarith
+  simp [max_eq_right h00, max_eq_left h01, max_eq_right h10, max_eq_right h11]
+  ring
+
+/-- The distance between the closed convex hulls equals `η(δ)`. -/
+theorem eta_is_hull_distance {δ : ℝ} (hδ0 : 0 < δ) (hδ1 : δ ≤ 1) :
+    sInf {t | ∃ μ ∈ closure (convexHull ℝ (marginCells δ)),
+        ∃ ν ∈ closure (convexHull ℝ closedNullCells), t = cellTV μ ν} = eta δ := by
+  let S := {t | ∃ μ ∈ closure (convexHull ℝ (marginCells δ)),
+      ∃ ν ∈ closure (convexHull ℝ closedNullCells), t = cellTV μ ν}
+  have hμ : marginAverage δ ∈ closure (convexHull ℝ (marginCells δ)) :=
+    subset_closure (marginAverage_mem_hull (le_of_lt hδ0) hδ1)
+  have hlower : ∀ t ∈ S, eta δ ≤ t := by
+    intro t ht
+    rcases ht with ⟨μ, hμ', ν, hν, rfl⟩
+    exact hull_tv_ge_eta (le_of_lt hδ0) hδ1 hμ' hν
+  have hbdd : BddBelow S := ⟨eta δ, hlower⟩
+  have hne : S.Nonempty := by
+    by_cases hhalf : δ ≤ 1 / 2
+    · refine ⟨cellTV (marginAverage δ) (diagonalAverage δ), marginAverage δ, hμ,
+        diagonalAverage δ, subset_closure (diagonalAverage_mem_hull (le_of_lt hδ0) hhalf), rfl⟩
+    · push_neg at hhalf
+      refine ⟨cellTV (marginAverage δ) (cellMass (1 / 2) (1 / 2)), marginAverage δ, hμ,
+        cellMass (1 / 2) (1 / 2), subset_closure (subset_convexHull ℝ _ fair_mem_null), rfl⟩
+  refine le_antisymm ?_ (le_csInf hne hlower)
+  by_cases hhalf : δ ≤ 1 / 2
+  · have hmem : δ / 2 ∈ S :=
+      ⟨marginAverage δ, hμ, diagonalAverage δ,
+        subset_closure (diagonalAverage_mem_hull (le_of_lt hδ0) hhalf),
+        (marginAverage_diagonal_tv (le_of_lt hδ0) hhalf).symm⟩
+    have heta : eta δ = δ / 2 := by
+      unfold eta
+      exact max_eq_left (by linarith)
+    rw [heta]
+    exact csInf_le hbdd hmem
+  · push_neg at hhalf
+    have hmem : δ - 1 / 4 ∈ S :=
+      ⟨marginAverage δ, hμ, cellMass (1 / 2) (1 / 2),
+        subset_closure (subset_convexHull ℝ _ fair_mem_null),
+        (marginAverage_fair_tv (le_of_lt hhalf) hδ1).symm⟩
+    have heta : eta δ = δ - 1 / 4 := by
+      unfold eta
+      exact max_eq_right (by linarith)
+    rw [heta]
+    exact csInf_le hbdd hmem
+
+theorem eta_eq_half {δ : ℝ} (hδ : δ ≤ 1 / 2) : eta δ = δ / 2 := by
+  unfold eta
+  exact max_eq_left (by linarith)
+
+theorem eta_eq_cell {δ : ℝ} (hδ : (1 : ℝ) / 2 ≤ δ) : eta δ = δ - 1 / 4 := by
+  unfold eta
+  exact max_eq_right (by linarith)
+
+/-- For `δ ≥ 3/4` the hull distance equals the pairwise constant. -/
+theorem eta_eq_kappa {δ : ℝ} (hδ : (3 : ℝ) / 4 ≤ δ) : eta δ = kappa δ := by
+  have hhalf : (1 : ℝ) / 2 ≤ δ := by linarith
+  rw [eta_eq_cell hhalf]
+  unfold kappa
+  split_ifs with hle
+  · have : δ = (3 : ℝ) / 4 := le_antisymm hle hδ
+    subst this
+    have hsqrt : Real.sqrt (1 - (3 : ℝ) / 4) = 1 / 2 := by
+      rw [show (1 : ℝ) - 3 / 4 = (1 / 2) ^ 2 by ring, Real.sqrt_sq (by norm_num)]
+    rw [hsqrt]
+    ring
+  · rfl
+
+lemma cellTV_cellMass (p q u v : ℝ) :
+    cellTV (cellMass p q) (cellMass u v) = tvBernoulli p q u v := by
+  simp [cellTV, cellMass, tvAtoms, tvBernoulli]
+
+def testExpect (φ00 φ01 φ10 φ11 : ℝ) (μ : CellMass) : ℝ :=
+  φ00 * μ.1 + φ01 * μ.2.1 + φ10 * μ.2.2.1 + φ11 * μ.2.2.2
+
+lemma testExpect_add (φ00 φ01 φ10 φ11 : ℝ) (μ ν : CellMass) :
+    testExpect φ00 φ01 φ10 φ11 (μ + ν) =
+      testExpect φ00 φ01 φ10 φ11 μ + testExpect φ00 φ01 φ10 φ11 ν := by
+  rcases μ with ⟨a, b, c, d⟩
+  rcases ν with ⟨a', b', c', d'⟩
+  simp [testExpect]
+  ring
+
+lemma testExpect_smul (φ00 φ01 φ10 φ11 r : ℝ) (μ : CellMass) :
+    testExpect φ00 φ01 φ10 φ11 (r • μ) = r * testExpect φ00 φ01 φ10 φ11 μ := by
+  rcases μ with ⟨a, b, c, d⟩
+  simp [testExpect]
+  ring
+
+lemma testExpect_sum {ι : Type*} (φ00 φ01 φ10 φ11 : ℝ) (t : Finset ι) (z : ι → CellMass) :
+    testExpect φ00 φ01 φ10 φ11 (∑ i ∈ t, z i) =
+      ∑ i ∈ t, testExpect φ00 φ01 φ10 φ11 (z i) := by
+  classical
+  induction t using Finset.induction_on with
+  | empty => simp [testExpect]
+  | insert i t hi ih =>
+    rw [Finset.sum_insert hi, Finset.sum_insert hi, testExpect_add, ih]
+
+lemma testExpect_le_of_mem_convexHull {s : Set CellMass} {c φ00 φ01 φ10 φ11 : ℝ}
+    (hs : ∀ μ ∈ s, testExpect φ00 φ01 φ10 φ11 μ ≤ c) {μ : CellMass}
+    (hμ : μ ∈ convexHull ℝ s) : testExpect φ00 φ01 φ10 φ11 μ ≤ c := by
+  obtain ⟨ι, _, w, z, hw0, hw1, hz, hsum⟩ := mem_convexHull_iff_exists_fintype.mp hμ
+  have hlin : testExpect φ00 φ01 φ10 φ11 μ =
+      ∑ i, w i * testExpect φ00 φ01 φ10 φ11 (z i) := by
+    rw [← hsum, testExpect_sum]
+    exact Finset.sum_congr rfl fun i _ => testExpect_smul φ00 φ01 φ10 φ11 (w i) (z i)
+  have hle : ∑ i, w i * testExpect φ00 φ01 φ10 φ11 (z i) ≤ ∑ i, w i * c :=
+    Finset.sum_le_sum fun i _ =>
+      mul_le_mul_of_nonneg_left (hs (z i) (hz i)) (hw0 i)
+  have hc : ∑ i, w i * c = c := by
+    rw [← Finset.sum_mul, hw1, one_mul]
+  linarith
+
+lemma continuous_testExpect (φ00 φ01 φ10 φ11 : ℝ) :
+    Continuous (testExpect φ00 φ01 φ10 φ11) := by
+  unfold testExpect
+  fun_prop
+
+lemma testExpect_le_closed {s : Set CellMass} {c φ00 φ01 φ10 φ11 : ℝ}
+    (hs : ∀ μ ∈ s, testExpect φ00 φ01 φ10 φ11 μ ≤ c) {μ : CellMass}
+    (hμ : μ ∈ closure (convexHull ℝ s)) :
+    testExpect φ00 φ01 φ10 φ11 μ ≤ c := by
+  have hclosed : IsClosed {ν : CellMass | testExpect φ00 φ01 φ10 φ11 ν ≤ c} :=
+    isClosed_Iic.preimage (continuous_testExpect φ00 φ01 φ10 φ11)
+  have hsub : convexHull ℝ s ⊆ {ν | testExpect φ00 φ01 φ10 φ11 ν ≤ c} :=
+    fun _ h => testExpect_le_of_mem_convexHull hs h
+  exact (closure_minimal hsub hclosed) hμ
+
+lemma test_gap_le_cellTV {φ00 φ01 φ10 φ11 : ℝ}
+    (h00 : 0 ≤ φ00) (h00' : φ00 ≤ 1) (h01 : 0 ≤ φ01) (h01' : φ01 ≤ 1)
+    (h10 : 0 ≤ φ10) (h10' : φ10 ≤ 1) (h11 : 0 ≤ φ11) (h11' : φ11 ≤ 1)
+    (μ ν : CellMass) :
+    testExpect φ00 φ01 φ10 φ11 μ - testExpect φ00 φ01 φ10 φ11 ν ≤ cellTV μ ν := by
+  have hgap : atomGap φ00 φ01 φ10 φ11
+      μ.1 μ.2.1 μ.2.2.1 μ.2.2.2 ν.1 ν.2.1 ν.2.2.1 ν.2.2.2 =
+      testExpect φ00 φ01 φ10 φ11 μ - testExpect φ00 φ01 φ10 φ11 ν := by
+    simp [atomGap, testExpect]
+    ring
+  have hle := atomGap_le_tv h00 h00' h01 h01' h10 h10' h11 h11'
+    (a00 := μ.1) (a01 := μ.2.1) (a10 := μ.2.2.1) (a11 := μ.2.2.2)
+    (b00 := ν.1) (b01 := ν.2.1) (b10 := ν.2.2.1) (b11 := ν.2.2.2)
+  rw [hgap] at hle
+  simpa [cellTV] using hle
+
+lemma agreeing_null_expect_le {p q u v : ℝ}
+    (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (hq0 : 0 ≤ q) (hq1 : q ≤ 1)
+    (hu0 : 0 ≤ u) (hu1 : u ≤ 1) (hv0 : 0 ≤ v) (hv1 : v ≤ 1) (huv : v ≤ u)
+    (hagree : 1 / 4 ≤ (1 - p) * (1 - q)) :
+    testExpect (1 - 1 / (2 * Real.sqrt ((1 - p) * (1 - q)))) 1 0 0 (cellMass u v) ≤
+      Real.sqrt ((1 - p) * (1 - q)) / 2 := by
+  let s := Real.sqrt ((1 - p) * (1 - q))
+  let c := 1 - 1 / (2 * s)
+  have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+  have hs12 : 1 / 2 ≤ s := by
+    have : (1 / 2) ^ 2 ≤ (1 - p) * (1 - q) := by nlinarith
+    exact sqrt_ge_of_sq hs0 (by norm_num) (by
+      rw [Real.sq_sqrt (by nlinarith : 0 ≤ (1 - p) * (1 - q))]
+      nlinarith)
+  have hEQ : (1 - u) * (c + (1 - c) * v) ≤ s / 2 := by
+    have hc1 : c ≤ 1 := by
+      have : 0 ≤ 1 / (2 * s) := by
+        have : 0 < s := by linarith
+        positivity
+      linarith
+    have hcmp : c + (1 - c) * v ≤ c + (1 - c) * u := by nlinarith [huv, hc1]
+    have hmul : (1 - u) * (c + (1 - c) * v) ≤ (1 - u) * (c + (1 - c) * u) :=
+      mul_le_mul_of_nonneg_left hcmp (by linarith)
+    have hid : (1 - u) * (c + (1 - c) * u) = (1 - u) - (1 - c) * (1 - u) ^ 2 := by ring
+    have hb : 1 - c = 1 / (2 * s) := by simp [c]
+    have hspos : 0 < s := by linarith
+    have hmax : (1 - u) - (1 / (2 * s)) * (1 - u) ^ 2 ≤ s / 2 := by
+      have : s / 2 - ((1 - u) - (1 / (2 * s)) * (1 - u) ^ 2) =
+          (1 / (2 * s)) * ((1 - u) - s) ^ 2 := by
+        field_simp
+        ring
+      nlinarith [sq_nonneg ((1 - u) - s)]
+    have hquad : (1 - u) - (1 - c) * (1 - u) ^ 2 ≤ s / 2 := by
+      simpa [hb] using hmax
+    linarith
+  have hform : testExpect c 1 0 0 (cellMass u v) = (1 - u) * (c + (1 - c) * v) := by
+    simp [testExpect, cellMass]
+    ring
+  linarith
+
+lemma agreeing_alt_expect {p q : ℝ} (hp0 : 0 ≤ p) (hq1 : q ≤ 1)
+    (hagree : 1 / 4 ≤ (1 - p) * (1 - q)) :
+    testExpect (1 - 1 / (2 * Real.sqrt ((1 - p) * (1 - q)))) 1 0 0 (cellMass p q) =
+      (1 - p) - Real.sqrt ((1 - p) * (1 - q)) / 2 := by
+  let s := Real.sqrt ((1 - p) * (1 - q))
+  let c := 1 - 1 / (2 * s)
+  have hs2 : s ^ 2 = (1 - p) * (1 - q) := Real.sq_sqrt (by nlinarith)
+  have hs12 : 1 / 2 ≤ s := by
+    have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+    have : (1 / 2) ^ 2 ≤ (1 - p) * (1 - q) := by nlinarith
+    exact sqrt_ge_of_sq hs0 (by norm_num) (by
+      rw [Real.sq_sqrt (by nlinarith : 0 ≤ (1 - p) * (1 - q))]
+      nlinarith)
+  have hspos : s ≠ 0 := by linarith
+  have hcancel : s ^ 2 * (1 / (2 * s)) = s / 2 := by field_simp [hspos]
+  have hsdef : Real.sqrt ((1 - p) * (1 - q)) = s := rfl
+  simp [testExpect, cellMass, hsdef]
+  rw [← hs2]
+  have hmul : (1 - 1 / (2 * s)) * s ^ 2 = s ^ 2 - s / 2 := by
+    rw [sub_mul, one_mul, mul_comm (1 / (2 * s)), hcancel]
+  have hsum : s ^ 2 + (1 - p) * q = 1 - p := by
+    rw [hs2]
+    ring
+  have hgoal : (1 - 1 / (2 * s)) * s ^ 2 + (1 - p) * q = 1 - p - s / 2 := by
+    rw [hmul]
+    linarith [hsum]
+  convert hgoal
+  field_simp [hspos]
+
+lemma agreeing_c_bounds {p q : ℝ} (hp0 : 0 ≤ p) (hq1 : q ≤ 1)
+    (hagree : 1 / 4 ≤ (1 - p) * (1 - q)) :
+    0 ≤ 1 - 1 / (2 * Real.sqrt ((1 - p) * (1 - q))) ∧
+      1 - 1 / (2 * Real.sqrt ((1 - p) * (1 - q))) ≤ 1 := by
+  let s := Real.sqrt ((1 - p) * (1 - q))
+  let c := 1 - 1 / (2 * s)
+  have hs12 : 1 / 2 ≤ s := by
+    have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+    have : (1 / 2) ^ 2 ≤ (1 - p) * (1 - q) := by nlinarith
+    exact sqrt_ge_of_sq hs0 (by norm_num) (by
+      rw [Real.sq_sqrt (by nlinarith : 0 ≤ (1 - p) * (1 - q))]
+      nlinarith)
+  have hspos : 0 < s := by linarith
+  constructor
+  · have : 1 / (2 * s) ≤ 1 := by
+      rw [div_le_one (by positivity : (0 : ℝ) < 2 * s)]
+      linarith
+    linarith
+  · have : 0 ≤ 1 / (2 * s) := by positivity
+    linarith
+
+/-- For one product alternative with `q ≥ p`, the distance to the closed convex hull
+of the closed null half-plane equals the distance to that half-plane. -/
+theorem rho_is_hull_distance {p q : ℝ}
+    (hp0 : 0 ≤ p) (hp1 : p ≤ 1) (hq0 : 0 ≤ q) (hq1 : q ≤ 1) (hpq : p ≤ q) :
+    sInf {t | ∃ ν ∈ closure (convexHull ℝ closedNullCells),
+        t = cellTV (cellMass p q) ν} = rho p q := by
+  let S := {t | ∃ ν ∈ closure (convexHull ℝ closedNullCells),
+      t = cellTV (cellMass p q) ν}
+  have hnull_mem {u v : ℝ} (hu0 : 0 ≤ u) (hu1 : u ≤ 1) (hv0 : 0 ≤ v) (hv1 : v ≤ 1)
+      (huv : v ≤ u) :
+      cellMass u v ∈ closure (convexHull ℝ closedNullCells) :=
+    subset_closure (subset_convexHull ℝ _ ⟨u, v, hu0, hu1, hv0, hv1, huv, rfl⟩)
+  have hlower : ∀ t ∈ S, rho p q ≤ t := by
+    intro t ht
+    rcases ht with ⟨ν, hν, rfl⟩
+    by_cases h1 : 1 / 4 ≤ (1 - p) * (1 - q)
+    · let s := Real.sqrt ((1 - p) * (1 - q))
+      let c := 1 - 1 / (2 * s)
+      have hrho : rho p q = (1 - p) - s := by
+        unfold rho
+        rw [if_pos h1]
+      have hc := agreeing_c_bounds hp0 hq1 h1
+      have hnull : ∀ μ ∈ closedNullCells, testExpect c 1 0 0 μ ≤ s / 2 := by
+        intro μ hμ
+        rcases hμ with ⟨u, v, hu0, hu1, hv0, hv1, huv, rfl⟩
+        exact agreeing_null_expect_le hp0 hp1 hq0 hq1 hu0 hu1 hv0 hv1 huv h1
+      have hνle := testExpect_le_closed hnull hν
+      have hP : testExpect c 1 0 0 (cellMass p q) = (1 - p) - s / 2 := by
+        simpa [c, s] using agreeing_alt_expect hp0 hq1 h1
+      have hgap : (1 - p) - s ≤
+          testExpect c 1 0 0 (cellMass p q) - testExpect c 1 0 0 ν := by
+        linarith
+      have hc0 : 0 ≤ c := by
+        change 0 ≤ 1 - 1 / (2 * Real.sqrt ((1 - p) * (1 - q)))
+        exact hc.1
+      have hc1 : c ≤ 1 := by
+        change 1 - 1 / (2 * Real.sqrt ((1 - p) * (1 - q))) ≤ 1
+        exact hc.2
+      have htv := test_gap_le_cellTV (φ00 := c) (φ01 := 1) (φ10 := 0) (φ11 := 0)
+        hc0 hc1 (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+        (by norm_num) (by norm_num) (cellMass p q) ν
+      rw [hrho]
+      linarith
+    · by_cases h2 : 1 / 4 ≤ p * q
+      · -- Reflection `(I,J) ↦ (1-J, 1-I)` sends the first-case test to `(0,1,0,c)`.
+        let s := Real.sqrt (p * q)
+        let c := 1 - 1 / (2 * s)
+        have hrev : 1 / 4 ≤ (1 - (1 - q)) * (1 - (1 - p)) := by
+          have : (1 - (1 - q)) * (1 - (1 - p)) = p * q := by ring
+          linarith
+        have hrho : rho p q = q - s := by
+          unfold rho
+          rw [if_neg h1, if_pos h2]
+        have hc := agreeing_c_bounds (p := 1 - q) (q := 1 - p) (by linarith) (by linarith) hrev
+        have hsqrt : Real.sqrt ((1 - (1 - q)) * (1 - (1 - p))) = s := by
+          calc
+            Real.sqrt ((1 - (1 - q)) * (1 - (1 - p)))
+                = Real.sqrt (p * q) := congrArg Real.sqrt (by ring)
+            _ = s := rfl
+        have hcdef : (1 - 1 / (2 * Real.sqrt ((1 - (1 - q)) * (1 - (1 - p))))) = c :=
+          congrArg (fun t : ℝ => 1 - 1 / (2 * t)) hsqrt
+        have hc0 : 0 ≤ c := by
+          rw [← hcdef]
+          exact hc.1
+        have hc1 : c ≤ 1 := by
+          rw [← hcdef]
+          exact hc.2
+        have hnull : ∀ μ ∈ closedNullCells, testExpect 0 1 0 c μ ≤ s / 2 := by
+          intro μ hμ
+          rcases hμ with ⟨u, v, hu0, hu1, hv0, hv1, huv, rfl⟩
+          have href := agreeing_null_expect_le (p := 1 - q) (q := 1 - p)
+            (u := 1 - v) (v := 1 - u)
+            (by linarith) (by linarith) (by linarith) (by linarith)
+            (by linarith) (by linarith) (by linarith) (by linarith) (by linarith) hrev
+          have hswap : testExpect c 1 0 0 (cellMass (1 - v) (1 - u)) =
+              testExpect 0 1 0 c (cellMass u v) := by
+            simp [testExpect, cellMass]
+            ring
+          rw [hcdef, hsqrt] at href
+          rwa [hswap] at href
+        have hνle := testExpect_le_closed hnull hν
+        have hP0 := agreeing_alt_expect (p := 1 - q) (q := 1 - p) (by linarith) (by linarith) hrev
+        have hswapP : testExpect c 1 0 0 (cellMass (1 - q) (1 - p)) =
+            testExpect 0 1 0 c (cellMass p q) := by
+          simp [testExpect, cellMass]
+          ring
+        have hP : testExpect 0 1 0 c (cellMass p q) = q - s / 2 := by
+          rw [hcdef, hsqrt] at hP0
+          have hq : (1 : ℝ) - (1 - q) = q := by ring
+          rw [hq] at hP0
+          rwa [← hswapP]
+        have hgap : q - s ≤
+            testExpect 0 1 0 c (cellMass p q) - testExpect 0 1 0 c ν := by
+          linarith
+        have htv := test_gap_le_cellTV (φ00 := 0) (φ01 := 1) (φ10 := 0) (φ11 := c)
+          (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+          (by norm_num) (by norm_num) hc0 hc1 (cellMass p q) ν
+        rw [hrho]
+        linarith
+      · have hrho : rho p q = (1 - p) * q - 1 / 4 := by
+          unfold rho
+          rw [if_neg h1, if_neg h2]
+        have hnull : ∀ μ ∈ closedNullCells, testExpect 0 1 0 0 μ ≤ 1 / 4 := by
+          intro μ hμ
+          rcases hμ with ⟨u, v, hu0, hu1, hv0, hv1, huv, rfl⟩
+          have := null_cell01_le (μ := cellMass u v) ⟨u, v, hu0, hu1, hv0, hv1, huv, rfl⟩
+          simpa [testExpect, cell01, cellMass] using this
+        have hνle := testExpect_le_closed hnull hν
+        have hP : testExpect 0 1 0 0 (cellMass p q) = (1 - p) * q := by
+          simp [testExpect, cellMass]
+        have hgap : (1 - p) * q - 1 / 4 ≤
+            testExpect 0 1 0 0 (cellMass p q) - testExpect 0 1 0 0 ν := by
+          linarith
+        have htv := test_gap_le_cellTV (φ00 := 0) (φ01 := 1) (φ10 := 0) (φ11 := 0)
+          (by norm_num) (by norm_num) (by norm_num) (by norm_num)
+          (by norm_num) (by norm_num) (by norm_num) (by norm_num) (cellMass p q) ν
+        rw [hrho]
+        linarith
+  have hbdd : BddBelow S := ⟨rho p q, hlower⟩
+  have hatt := rho_isLeast hp0 hp1 hq0 hq1 hpq
+  obtain ⟨u, v, hu0, hu1, hv0, hv1, huv, htv⟩ := hatt.1
+  have hmem : rho p q ∈ S :=
+    ⟨cellMass u v, hnull_mem hu0 hu1 hv0 hv1 huv, by
+      rw [cellTV_cellMass, htv]⟩
+  have hne : S.Nonempty := ⟨rho p q, hmem⟩
+  exact le_antisymm (csInf_le hbdd hmem) (le_csInf hne hlower)
+
+/-- A measurable selection cannot increase the test distance, so neither can a
+supremum or an infimum over a family of selections. -/
+theorem dTest_selection_bounds {Ω Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω']
+    (P Q : Measure Ω) [IsProbabilityMeasure P] [IsProbabilityMeasure Q]
+    (Ts : Set (Ω → Ω')) (hT : ∀ T ∈ Ts, Measurable T) (hne : Ts.Nonempty) :
+    sSup {d | ∃ T ∈ Ts, d = dTest (P.map T) (Q.map T)} ≤ dTest P Q ∧
+      sInf {d | ∃ T ∈ Ts, d = dTest (P.map T) (Q.map T)} ≤ dTest P Q := by
+  let S := {d | ∃ T ∈ Ts, d = dTest (P.map T) (Q.map T)}
+  have hle : ∀ d ∈ S, d ≤ dTest P Q := by
+    intro d hd
+    rcases hd with ⟨T, hmem, rfl⟩
+    haveI : IsProbabilityMeasure (P.map T) := inferInstance
+    haveI : IsProbabilityMeasure (Q.map T) := inferInstance
+    exact dTest_map_le T (hT T hmem) P Q
+  have hneS : S.Nonempty := by
+    obtain ⟨T, hmem⟩ := hne
+    exact ⟨dTest (P.map T) (Q.map T), T, hmem, rfl⟩
+  have hbdd : BddAbove S := ⟨dTest P Q, hle⟩
+  have hbddBelow : BddBelow S := by
+    refine ⟨-1, ?_⟩
+    intro d hd
+    rcases hd with ⟨T, hmem, rfl⟩
+    haveI : IsProbabilityMeasure (P.map T) := inferInstance
+    haveI : IsProbabilityMeasure (Q.map T) := inferInstance
+    have hzero : (0 : ℝ) ∈ testGaps (P.map T) (Q.map T) :=
+      ⟨0, measurable_const, fun _ => le_rfl, fun _ => zero_le_one,
+        integrable_const 0, integrable_const 0, by simp⟩
+    have hbddT : BddAbove (testGaps (P.map T) (Q.map T)) := by
+      refine ⟨1, ?_⟩
+      intro t ht
+      rcases ht with ⟨ψ, _, hψ0, hψ1, hiψP, hiψQ, rfl⟩
+      have hP := integral_test_le_one (P.map T) hψ1 hiψP
+      have hQ : 0 ≤ ∫ x, ψ x ∂Q.map T := integral_nonneg hψ0
+      linarith
+    have : (0 : ℝ) ≤ dTest (P.map T) (Q.map T) := le_csSup hbddT hzero
+    linarith
+  constructor
+  · exact csSup_le hneS hle
+  · obtain ⟨d, hd⟩ := hneS
+    exact (csInf_le hbddBelow hd).trans (hle d hd)
+
+theorem eta_lt_kappa {δ : ℝ} (hδ0 : 0 < δ) (hδ : δ < (3 : ℝ) / 4) :
+    eta δ < kappa δ := by
+  have hkappa : kappa δ = 1 - Real.sqrt (1 - δ) := by
+    unfold kappa
+    rw [if_pos (le_of_lt hδ)]
+  rw [hkappa]
+  set s := Real.sqrt (1 - δ)
+  have hs : s ^ 2 = 1 - δ := Real.sq_sqrt (by linarith)
+  have hs0 : 0 ≤ s := Real.sqrt_nonneg _
+  have hs1 : s < 1 := by
+    rw [← Real.sqrt_one]
+    exact Real.sqrt_lt_sqrt (by linarith) (by linarith)
+  by_cases hhalf : δ ≤ 1 / 2
+  · rw [eta_eq_half hhalf]
+    have hpos : 0 < 1 - s := by linarith
+    have hdiff : 1 - s - (1 - s ^ 2) / 2 = (1 - s) * (1 - s) / 2 := by ring
+    have hδs : δ / 2 = (1 - s ^ 2) / 2 := by linarith
+    have : 0 < 1 - s - δ / 2 := by
+      rw [hδs, ← sub_pos]
+      nlinarith
+    linarith
+  · push_neg at hhalf
+    rw [eta_eq_cell (le_of_lt hhalf)]
+    have hs_half : (1 : ℝ) / 2 < s := by
+      have : (1 : ℝ) / 2 = Real.sqrt (1 / 4) := by
+        rw [show (1 : ℝ) / 4 = (1 / 2) ^ 2 by ring, Real.sqrt_sq (by norm_num)]
+      rw [this]
+      exact Real.sqrt_lt_sqrt (by norm_num) (by linarith)
+    have hdiff : 1 - s - (1 - s ^ 2 - 1 / 4) = (s - 1 / 2) ^ 2 := by ring
+    have hpos : 0 < (s - 1 / 2) ^ 2 := sq_pos_of_ne_zero (by linarith)
+    have hδs : δ - 1 / 4 = 1 - s ^ 2 - 1 / 4 := by linarith
+    linarith
+
+end
+
+/-! ### Proposition 15: a far atom reverses every robust variance comparison -/
+
+noncomputable section
+
+open ProbabilityTheory
+
+/-- An interval observation, recorded by its two endpoints. -/
+abbrev IntervalObs := ℝ × ℝ
+
+/-- The law is supported on pairs with lower endpoint at most the upper endpoint. -/
+def intervalLaw (P : Measure IntervalObs) : Prop := ∀ᵐ I ∂P, I.1 ≤ I.2
+
+/-- Variances of measurable selections with finite second moment. -/
+def selectionVariances (P : Measure IntervalObs) : Set ℝ :=
+  {v | ∃ Z : IntervalObs → ℝ, Measurable Z ∧
+      (∀ᵐ I ∂P, I.1 ≤ Z I ∧ Z I ≤ I.2) ∧
+      Integrable (fun I => Z I ^ 2) P ∧
+      v = variance Z P}
+
+/-- Sharp upper variance: the supremum over selections. -/
+noncomputable def upperVariance (P : Measure IntervalObs) : ℝ := sSup (selectionVariances P)
+
+/-- Sharp lower variance: the infimum over selections. -/
+noncomputable def lowerVariance (P : Measure IntervalObs) : ℝ := sInf (selectionVariances P)
+
+lemma sq_le_endpoint_sq {l u z : ℝ} (hlz : l ≤ z) (hzu : z ≤ u) (_hlu : l ≤ u) :
+    z ^ 2 ≤ l ^ 2 + u ^ 2 := by
+  by_cases hz : 0 ≤ z
+  · have : z ^ 2 ≤ u ^ 2 := sq_le_sq.mpr (by rwa [abs_of_nonneg hz, abs_of_nonneg (le_trans hz hzu)])
+    linarith [sq_nonneg l]
+  · have hz' : z < 0 := lt_of_not_ge hz
+    have hl : l < 0 := lt_of_le_of_lt hlz hz'
+    have : z ^ 2 ≤ l ^ 2 := sq_le_sq.mpr (by
+      rw [abs_of_neg hz', abs_of_neg hl]
+      linarith)
+    linarith [sq_nonneg u]
+
+lemma selection_sq_integrable {P : Measure IntervalObs} [IsProbabilityMeasure P]
+    {Z : IntervalObs → ℝ} (hZ : Measurable Z)
+    (hsel : ∀ᵐ I ∂P, I.1 ≤ Z I ∧ Z I ≤ I.2) (hlaw : intervalLaw P)
+    (hL : Integrable (fun I : IntervalObs => I.1 ^ 2) P)
+    (hU : Integrable (fun I : IntervalObs => I.2 ^ 2) P) :
+    Integrable (fun I => Z I ^ 2) P := by
+  have hdom : Integrable (fun I : IntervalObs => I.1 ^ 2 + I.2 ^ 2) P := hL.add hU
+  refine hdom.mono' (hZ.pow_const 2).aestronglyMeasurable ?_
+  filter_upwards [hsel, hlaw] with I hI hlu
+  have := sq_le_endpoint_sq hI.1 hI.2 hlu
+  simpa [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg (Z I))] using this
+
+lemma lower_endpoint_mem_variances {P : Measure IntervalObs} [IsProbabilityMeasure P]
+    (hlaw : intervalLaw P)
+    (hL : Integrable (fun I : IntervalObs => I.1 ^ 2) P)
+    (hU : Integrable (fun I : IntervalObs => I.2 ^ 2) P) :
+    variance (fun I : IntervalObs => I.1) P ∈ selectionVariances P := by
+  refine ⟨fun I => I.1, measurable_fst, ?_, ?_, rfl⟩
+  · filter_upwards [hlaw] with I hI
+    exact ⟨le_rfl, hI⟩
+  · exact selection_sq_integrable measurable_fst
+      (by filter_upwards [hlaw] with I hI; exact ⟨le_rfl, hI⟩) hlaw hL hU
+
+lemma selectionVariances_nonempty {P : Measure IntervalObs} [IsProbabilityMeasure P]
+    (hlaw : intervalLaw P)
+    (hL : Integrable (fun I : IntervalObs => I.1 ^ 2) P)
+    (hU : Integrable (fun I : IntervalObs => I.2 ^ 2) P) :
+    (selectionVariances P).Nonempty :=
+  ⟨_, lower_endpoint_mem_variances hlaw hL hU⟩
+
+lemma selectionVariances_bddBelow (P : Measure IntervalObs) :
+    BddBelow (selectionVariances P) :=
+  ⟨0, by
+    intro v hv
+    rcases hv with ⟨Z, _, _, _, rfl⟩
+    exact variance_nonneg Z P⟩
+
+lemma selection_variance_le {P : Measure IntervalObs} [IsProbabilityMeasure P]
+    {Z : IntervalObs → ℝ} (hZ : Measurable Z)
+    (hsel : ∀ᵐ I ∂P, I.1 ≤ Z I ∧ Z I ≤ I.2) (hlaw : intervalLaw P)
+    (hL : Integrable (fun I : IntervalObs => I.1 ^ 2) P)
+    (hU : Integrable (fun I : IntervalObs => I.2 ^ 2) P) :
+    variance Z P ≤ (∫ I, I.1 ^ 2 ∂P) + ∫ I, I.2 ^ 2 ∂P := by
+  have hsq := selection_sq_integrable hZ hsel hlaw hL hU
+  have hmem : MemLp Z 2 P := (memLp_two_iff_integrable_sq hZ.aestronglyMeasurable).2 hsq
+  have hvar : variance Z P = (∫ I, Z I ^ 2 ∂P) - (∫ I, Z I ∂P) ^ 2 := by
+    simpa using variance_eq_sub hmem
+  have hbound : ∫ I, Z I ^ 2 ∂P ≤ ∫ I, I.1 ^ 2 + I.2 ^ 2 ∂P := by
+    refine integral_mono_ae hsq (hL.add hU) ?_
+    filter_upwards [hsel, hlaw] with I hI hlu
+    exact sq_le_endpoint_sq hI.1 hI.2 hlu
+  have hsum : ∫ I, I.1 ^ 2 + I.2 ^ 2 ∂P = (∫ I, I.1 ^ 2 ∂P) + ∫ I, I.2 ^ 2 ∂P :=
+    integral_add hL hU
+  have hnonneg : 0 ≤ (∫ I, Z I ∂P) ^ 2 := sq_nonneg _
+  linarith
+
+lemma selectionVariances_bddAbove {P : Measure IntervalObs} [IsProbabilityMeasure P]
+    (hlaw : intervalLaw P)
+    (hL : Integrable (fun I : IntervalObs => I.1 ^ 2) P)
+    (hU : Integrable (fun I : IntervalObs => I.2 ^ 2) P) :
+    BddAbove (selectionVariances P) := by
+  refine ⟨(∫ I, I.1 ^ 2 ∂P) + ∫ I, I.2 ^ 2 ∂P, ?_⟩
+  intro v hv
+  rcases hv with ⟨Z, hZ, hsel, _, rfl⟩
+  exact selection_variance_le hZ hsel hlaw hL hU
+
+lemma lowerVariance_le_lower_endpoint {P : Measure IntervalObs} [IsProbabilityMeasure P]
+    (hlaw : intervalLaw P)
+    (hL : Integrable (fun I : IntervalObs => I.1 ^ 2) P)
+    (hU : Integrable (fun I : IntervalObs => I.2 ^ 2) P) :
+    lowerVariance P ≤ variance (fun I : IntervalObs => I.1) P :=
+  csInf_le (selectionVariances_bddBelow P) (lower_endpoint_mem_variances hlaw hL hU)
+
+lemma lower_endpoint_le_upperVariance {P : Measure IntervalObs} [IsProbabilityMeasure P]
+    (hlaw : intervalLaw P)
+    (hL : Integrable (fun I : IntervalObs => I.1 ^ 2) P)
+    (hU : Integrable (fun I : IntervalObs => I.2 ^ 2) P) :
+    variance (fun I : IntervalObs => I.1) P ≤ upperVariance P :=
+  le_csSup (selectionVariances_bddAbove hlaw hL hU) (lower_endpoint_mem_variances hlaw hL hU)
+
+lemma mix_prod {ε : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1)
+    (PA HA PB : Measure IntervalObs)
+    [IsProbabilityMeasure PA] [IsProbabilityMeasure HA] [IsProbabilityMeasure PB] :
+    mixMeasure ε (PA.prod PB) (HA.prod PB) = (mixMeasure ε PA HA).prod PB := by
+  have h1 : 0 ≤ 1 - ε := by linarith
+  simp only [mixMeasure]
+  rw [add_prod, prod_smul_left, prod_smul_left]
+
+lemma map_lower_mix {ε a : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1)
+    (PA : Measure IntervalObs) [IsProbabilityMeasure PA] :
+    (mixMeasure ε PA (Measure.dirac (a, a))).map Prod.fst =
+      mixMeasure ε (PA.map Prod.fst) (Measure.dirac a) := by
+  simp only [mixMeasure]
+  rw [Measure.map_add _ _ measurable_fst,
+    Measure.map_smul (ENNReal.ofReal (1 - ε)) measurable_fst.aemeasurable,
+    Measure.map_smul (ENNReal.ofReal ε) measurable_fst.aemeasurable]
+  simp [Measure.map_dirac, measurable_fst]
+
+lemma contaminated_intervalLaw {ε a : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1)
+    {PA : Measure IntervalObs} [IsProbabilityMeasure PA] (hlaw : intervalLaw PA) :
+    intervalLaw (mixMeasure ε PA (Measure.dirac (a, a))) := by
+  have hdir : intervalLaw (Measure.dirac (a, a)) := by
+    simp [intervalLaw]
+  -- A mixture of two laws supported on intervals is supported on intervals.
+  rw [intervalLaw]
+  have hset : MeasurableSet {I : IntervalObs | I.1 ≤ I.2} :=
+    measurableSet_le measurable_fst measurable_snd
+  have hPA : PA {I : IntervalObs | I.1 ≤ I.2} = 1 := by
+    have := hlaw
+    rw [intervalLaw, ae_iff] at this
+    have hcompl : PA {I : IntervalObs | ¬ I.1 ≤ I.2} = 0 := this
+    have := measure_add_measure_compl (μ := PA) hset
+    -- PA univ = 1
+    have huniv : PA univ = 1 := measure_univ
+    have hsplit : PA {I : IntervalObs | I.1 ≤ I.2} + PA {I : IntervalObs | I.1 ≤ I.2}ᶜ = 1 := by
+      simpa [huniv] using this
+    have hcompl' : {I : IntervalObs | ¬ I.1 ≤ I.2} = {I : IntervalObs | I.1 ≤ I.2}ᶜ := by
+      ext I; simp
+    rw [hcompl'] at hcompl
+    simpa [hcompl] using hsplit
+  have hH : (Measure.dirac (a, a)) {I : IntervalObs | I.1 ≤ I.2} = 1 := by
+    simp [Measure.dirac_apply' _ hset]
+  rw [ae_iff]
+  simp only [mixMeasure, add_apply, smul_apply, smul_eq_mul]
+  have hPAc : PA {I : IntervalObs | ¬ I.1 ≤ I.2} = 0 := by
+    have hcompl' : {I : IntervalObs | ¬ I.1 ≤ I.2} = {I : IntervalObs | I.1 ≤ I.2}ᶜ := by
+      ext I; simp
+    rw [hcompl']
+    have := measure_add_measure_compl (μ := PA) hset
+    have huniv : PA univ = 1 := measure_univ
+    have hsplit : PA {I | I.1 ≤ I.2} + PA {I | I.1 ≤ I.2}ᶜ = 1 := by
+      simpa [huniv] using this
+    rw [hPA] at hsplit
+    simpa using hsplit
+  have hHc : (Measure.dirac (a, a)) {I : IntervalObs | ¬ I.1 ≤ I.2} = 0 := by
+    have hcompl' : {I : IntervalObs | ¬ I.1 ≤ I.2} = {I : IntervalObs | I.1 ≤ I.2}ᶜ := by
+      ext I; simp
+    rw [hcompl']
+    have := measure_add_measure_compl (μ := Measure.dirac (a, a)) hset
+    have huniv : (Measure.dirac (a, a)) univ = 1 := measure_univ
+    have hsplit : (Measure.dirac (a, a)) {I | I.1 ≤ I.2} +
+        (Measure.dirac (a, a)) {I | I.1 ≤ I.2}ᶜ = 1 := by
+      simpa [huniv] using this
+    rw [hH] at hsplit
+    simpa using hsplit
+  rw [hPAc, hHc]
+  simp
+
+lemma contaminated_endpoint_sq {ε a : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1)
+    {PA : Measure IntervalObs} [IsProbabilityMeasure PA]
+    (hL : Integrable (fun I : IntervalObs => I.1 ^ 2) PA)
+    (hU : Integrable (fun I : IntervalObs => I.2 ^ 2) PA) :
+    Integrable (fun I : IntervalObs => I.1 ^ 2) (mixMeasure ε PA (Measure.dirac (a, a))) ∧
+      Integrable (fun I : IntervalObs => I.2 ^ 2) (mixMeasure ε PA (Measure.dirac (a, a))) := by
+  have hdirL : Integrable (fun I : IntervalObs => I.1 ^ 2) (Measure.dirac (a, a)) :=
+    integrable_dirac (by finiteness)
+  have hdirU : Integrable (fun I : IntervalObs => I.2 ^ 2) (Measure.dirac (a, a)) :=
+    integrable_dirac (by finiteness)
+  constructor
+  · simp only [mixMeasure]
+    exact (hL.smul_measure ENNReal.ofReal_ne_top).add_measure
+      (hdirL.smul_measure ENNReal.ofReal_ne_top)
+  · simp only [mixMeasure]
+    exact (hU.smul_measure ENNReal.ofReal_ne_top).add_measure
+      (hdirU.smul_measure ENNReal.ofReal_ne_top)
+
+lemma contaminated_lower_variance {ε a : ℝ} (hε0 : 0 ≤ ε) (hε1 : ε ≤ 1)
+    {PA : Measure IntervalObs} [IsProbabilityMeasure PA]
+    (hL : Integrable (fun I : IntervalObs => I.1 ^ 2) PA)
+    (hLint : Integrable (fun I : IntervalObs => I.1) PA) :
+    let QA := mixMeasure ε PA (Measure.dirac (a, a))
+    variance (fun I : IntervalObs => I.1) QA =
+      (1 - ε) * variance (fun I : IntervalObs => I.1) PA +
+        ε * (1 - ε) * (a - ∫ I, I.1 ∂PA) ^ 2 := by
+  intro QA
+  have hprob : IsProbabilityMeasure QA := mixMeasure_isProbability ε hε0 hε1 PA _
+  have hmap := map_lower_mix (a := a) hε0 hε1 PA
+  have hLsq : Integrable (fun x : ℝ => x ^ 2) (PA.map Prod.fst) := by
+    rw [integrable_map_measure (continuous_pow 2).aestronglyMeasurable measurable_fst.aemeasurable]
+    exact hL
+  have hL1 : Integrable id (PA.map Prod.fst) := by
+    rw [integrable_map_measure measurable_id.aestronglyMeasurable measurable_fst.aemeasurable]
+    simpa using hLint
+  have hpush := mixture_variance_push PA (fun I : IntervalObs => I.1) measurable_fst hLint hL ε a hε0 hε1
+  have hQmap : QA.map Prod.fst =
+      ENNReal.ofReal (1 - ε) • PA.map Prod.fst + ENNReal.ofReal ε • Measure.dirac a := by
+    simpa [QA, mixMeasure] using hmap
+  have hvarQ : variance (fun I : IntervalObs => I.1) QA =
+      ∫ x, x ^ 2 ∂QA.map Prod.fst - (∫ x, x ∂QA.map Prod.fst) ^ 2 := by
+    have hsq : Integrable (fun I : IntervalObs => I.1 ^ 2) QA := by
+      have hdir : Integrable (fun I : IntervalObs => I.1 ^ 2) (Measure.dirac (a, a)) :=
+        integrable_dirac (by finiteness)
+      simp only [QA, mixMeasure]
+      exact (hL.smul_measure ENNReal.ofReal_ne_top).add_measure
+        (hdir.smul_measure ENNReal.ofReal_ne_top)
+    have hmem : MemLp (fun I : IntervalObs => I.1) 2 QA :=
+      (memLp_two_iff_integrable_sq measurable_fst.aestronglyMeasurable).2 hsq
+    have := variance_eq_sub (μ := QA) hmem
+    -- rewrite the integrals through the pushforward
+    have h1 : ∫ I, I.1 ∂QA = ∫ x, x ∂QA.map Prod.fst :=
+      (integral_map measurable_fst.aemeasurable measurable_id.aestronglyMeasurable).symm
+    have h2 : ∫ I, I.1 ^ 2 ∂QA = ∫ x, x ^ 2 ∂QA.map Prod.fst :=
+      (integral_map measurable_fst.aemeasurable (continuous_pow 2).aestronglyMeasurable).symm
+    simpa [h1, h2] using this
+  have hvarP : variance (fun I : IntervalObs => I.1) PA =
+      (∫ I, I.1 ^ 2 ∂PA) - (∫ I, I.1 ∂PA) ^ 2 := by
+    have hmem : MemLp (fun I : IntervalObs => I.1) 2 PA :=
+      (memLp_two_iff_integrable_sq measurable_fst.aestronglyMeasurable).2 hL
+    simpa using variance_eq_sub hmem
+  have hpush' :
+      ∫ x, x ^ 2 ∂QA.map Prod.fst - (∫ x, x ∂QA.map Prod.fst) ^ 2 =
+        (1 - ε) * ((∫ I, I.1 ^ 2 ∂PA) - (∫ I, I.1 ∂PA) ^ 2) +
+          ε * (1 - ε) * (a - ∫ I, I.1 ∂PA) ^ 2 := by
+    simpa [hQmap] using hpush
+  rw [hvarQ, hpush', hvarP]
+
+/-- For every contamination weight in `(0,1)`, some far atom makes the lower-endpoint
+variance of group `A` strictly larger than the lower variance of group `B`. -/
+lemma exists_contaminated_variance_gt
+    {PA PB : Measure IntervalObs} [IsProbabilityMeasure PA] [IsProbabilityMeasure PB]
+    (hlawA : intervalLaw PA) (hlawB : intervalLaw PB)
+    (hLA : Integrable (fun I : IntervalObs => I.1 ^ 2) PA)
+    (hUA : Integrable (fun I : IntervalObs => I.2 ^ 2) PA)
+    (hLB : Integrable (fun I : IntervalObs => I.1 ^ 2) PB)
+    (hUB : Integrable (fun I : IntervalObs => I.2 ^ 2) PB)
+    (hLint : Integrable (fun I : IntervalObs => I.1) PA)
+    {ε : ℝ} (hε0 : 0 < ε) (hε1 : ε < 1) :
+    ∃ a : ℝ,
+      lowerVariance PB <
+        variance (fun I : IntervalObs => I.1)
+          (mixMeasure ε PA (Measure.dirac (a, a))) := by
+  have hε0' : 0 ≤ ε := hε0.le
+  have hε1' : ε ≤ 1 := hε1.le
+  obtain ⟨a, ha⟩ := mixture_variance_unbounded ε (∫ I, I.1 ∂PA) (lowerVariance PB) hε0 hε1
+  refine ⟨a, ?_⟩
+  have hvar := contaminated_lower_variance (a := a) hε0' hε1' hLA hLint
+  have hlow : lowerVariance PB ≤ variance (fun I : IntervalObs => I.1) PB :=
+    lowerVariance_le_lower_endpoint hlawB hLB hUB
+  have hv : 0 ≤ variance (fun I : IntervalObs => I.1) PA := variance_nonneg _ _
+  have hmain : lowerVariance PB <
+      (1 - ε) * variance (fun I : IntervalObs => I.1) PA +
+        ε * (1 - ε) * (a - ∫ I, I.1 ∂PA) ^ 2 := by
+    have : 0 ≤ (1 - ε) * variance (fun I : IntervalObs => I.1) PA :=
+      mul_nonneg (by linarith) hv
+    linarith
+  simpa [hvar] using hmain
+
+/-- Proposition 15. On the model of all product laws of interval observations with finite
+endpoint second moments, every level-`α` test of `{V₊(A) > V₋(B)}` has power at most `α`.
+The sign of the variance gap at the tested law is not used. -/
+theorem variance_null_power_le {n : ℕ}
+    (PA PB : Measure IntervalObs) [IsProbabilityMeasure PA] [IsProbabilityMeasure PB]
+    (hlawA : intervalLaw PA) (hlawB : intervalLaw PB)
+    (hLA : Integrable (fun I : IntervalObs => I.1 ^ 2) PA)
+    (hUA : Integrable (fun I : IntervalObs => I.2 ^ 2) PA)
+    (hLB : Integrable (fun I : IntervalObs => I.1 ^ 2) PB)
+    (hUB : Integrable (fun I : IntervalObs => I.2 ^ 2) PB)
+    (hLint : Integrable (fun I : IntervalObs => I.1) PA)
+    (φ : (Fin n → IntervalObs × IntervalObs) → ℝ)
+    (hmeas : Measurable φ) (h0 : ∀ x, 0 ≤ φ x) (h1 : ∀ x, φ x ≤ 1)
+    (α : ℝ)
+    (hnull : ∀ QA QB : Measure IntervalObs, IsProbabilityMeasure QA → IsProbabilityMeasure QB →
+      intervalLaw QA → intervalLaw QB →
+      Integrable (fun I : IntervalObs => I.1 ^ 2) QA →
+      Integrable (fun I : IntervalObs => I.2 ^ 2) QA →
+      Integrable (fun I : IntervalObs => I.1 ^ 2) QB →
+      Integrable (fun I : IntervalObs => I.2 ^ 2) QB →
+      lowerVariance QB < upperVariance QA →
+        ∫ x, φ x ∂Measure.pi (fun _ : Fin n => QA.prod QB) ≤ α) :
+    ∫ x, φ x ∂Measure.pi (fun _ : Fin n => PA.prod PB) ≤ α := by
+  let ε : ℕ → ℝ := fun k => 1 / (k + 2 : ℝ)
+  have hε0 : ∀ k, 0 ≤ ε k := fun k => by positivity
+  have hε1 : ∀ k, ε k < 1 := fun k => by
+    have : (1 : ℝ) < k + 2 := by
+      have : (0 : ℝ) ≤ k := Nat.cast_nonneg k
+      linarith
+    exact (div_lt_one (by positivity)).2 this
+  have hlim : Tendsto ε atTop (𝓝 0) := by
+    have : Tendsto (fun k : ℕ => (k + 2 : ℝ)) atTop atTop :=
+      tendsto_atTop_add_const_right _ _ tendsto_natCast_atTop_atTop
+    exact tendsto_const_nhds.div_atTop this
+  have hεpos : ∀ k, 0 < ε k := fun k => by positivity
+  choose a ha using fun k =>
+    exists_contaminated_variance_gt hlawA hlawB hLA hUA hLB hUB hLint (hεpos k) (hε1 k)
+  let H : ℕ → Measure (IntervalObs × IntervalObs) :=
+    fun k => (Measure.dirac (a k, a k)).prod PB
+  have hHprob : ∀ k, IsProbabilityMeasure (H k) := fun k => inferInstance
+  have hnullk : ∀ k,
+      ∫ x, φ x ∂Measure.pi (fun _ => mixMeasure (ε k) (PA.prod PB) (H k)) ≤ α := by
+    intro k
+    have hQA : IsProbabilityMeasure (mixMeasure (ε k) PA (Measure.dirac (a k, a k))) :=
+      mixMeasure_isProbability _ (hε0 k) (le_of_lt (hε1 k)) _ _
+    have hlawQ := contaminated_intervalLaw (a := a k) (hε0 k) (le_of_lt (hε1 k)) hlawA
+    have hsq := contaminated_endpoint_sq (a := a k) (hε0 k) (le_of_lt (hε1 k)) hLA hUA
+    have hupper : variance (fun I : IntervalObs => I.1)
+        (mixMeasure (ε k) PA (Measure.dirac (a k, a k))) ≤
+          upperVariance (mixMeasure (ε k) PA (Measure.dirac (a k, a k))) :=
+      lower_endpoint_le_upperVariance hlawQ hsq.1 hsq.2
+    have hgap : lowerVariance PB <
+        upperVariance (mixMeasure (ε k) PA (Measure.dirac (a k, a k))) :=
+      (ha k).trans_le hupper
+    have hprod := mix_prod (hε0 k) (le_of_lt (hε1 k)) PA (Measure.dirac (a k, a k)) PB
+    have := hnull (mixMeasure (ε k) PA (Measure.dirac (a k, a k))) PB
+      hQA inferInstance hlawQ hlawB hsq.1 hsq.2 hLB hUB hgap
+    -- `H k` is the product of the point mass and `PB`, so the mixture is the contaminated product.
+    simpa [H, hprod] using this
+  exact contamination_nfold n ε hε0 hε1 hlim (PA.prod PB) H φ hmeas h0 h1 α hnullk
 
 end
 
